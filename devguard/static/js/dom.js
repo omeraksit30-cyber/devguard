@@ -64,11 +64,23 @@ export const errorBox = (err, retry) => h("div", { class: "state error", role: "
   h("strong", { text: "Something went wrong" }), err?.message ?? String(err),
   retry ? h("p", {}, h("button", { class: "btn", onclick: retry, text: "Try again" })) : null);
 
-export function copyButton(text) {
+// Text to copy with its button. When the browser refuses, say so and select the text for Cmd/Ctrl + C.
+export function copyBox(text, shown = text) {
+  const code = h("code", { class: "mono command", title: text, text: shown });
+  const message = h("span", { class: "small fail", role: "status" });
   const button = h("button", { class: "btn small", type: "button", text: "Copy", onclick: async () => {
-    try { await navigator.clipboard.writeText(text); button.textContent = "Copied"; } catch { button.textContent = "Copy failed"; }
+    mount(message);
+    try {
+      await navigator.clipboard.writeText(text);
+      button.textContent = "Copied";
+      setTimeout(() => { button.textContent = "Copy"; }, 2000);
+    } catch {
+      code.textContent = text;
+      window.getSelection()?.selectAllChildren(code);
+      mount(message, "Could not copy. The text is selected: press Cmd + C or Ctrl + C.");
+    }
   } });
-  return button;
+  return h("span", { class: "row" }, code, button, message);
 }
 
 export function incompleteBadge(risk) {

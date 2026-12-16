@@ -1,17 +1,10 @@
 // Start page: one line per project, the most serious first (the server sorts).
 import { api } from "../api.js";
-import { CATEGORY_LABEL, SEVERITIES, TOOL_LABEL, copyButton, fmtWhen, h, mount } from "../dom.js";
+import { SEVERITIES, TOOL_LABEL, copyBox, fmtWhen, h, mount } from "../dom.js";
 import { navigate } from "../router.js";
+import { notChecked } from "./components.js";
 
 const busy = (scan) => scan && ["queued", "running"].includes(scan.status);
-
-// Why a category has no result, in plain words and in the past tense: the tool may be installed by now.
-// Raw scanner output stays on the scan page.
-function notChecked({ category, scanner, status, reason }) {
-  const why = { not_installed: `${TOOL_LABEL[scanner]} was not installed`, timeout: "the check took too long",
-    failed: "the check failed", skipped: reason }[status] ?? "the result is unknown";
-  return `${CATEGORY_LABEL[category]} were not checked: ${why}`;
-}
 
 // Headline and details of a project. Missing data is said first and never looks like a clean result.
 export function describe(p) {
@@ -65,7 +58,7 @@ function toolWarning(tools) {
   const affected = { trivy: "dependencies and configurations", gitleaks: "secrets" };
   return h("div", { class: "banner", role: "alert" }, missing.map((t) => h("div", {},
     h("p", { text: `${TOOL_LABEL[t.name]} is not installed, so ${affected[t.name]} cannot be checked. Install it with:` }),
-    h("div", { class: "row command" }, h("code", { class: "mono", text: t.install_hint }), copyButton(t.install_hint)))));
+    copyBox(t.install_hint))));
 }
 
 const toolLine = (tools) => (tools.every((t) => t.installed)

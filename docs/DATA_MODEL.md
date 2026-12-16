@@ -17,6 +17,7 @@ Every adapter converts scanner output to this shape. Storage and UI never see a 
 | `affected_target` | str | Display value: `lodash@4.17.15`, `Dockerfile`, `src/config.js:5` |
 | `file_path` | str \| null | Path **relative to the scan root** |
 | `package_name`, `installed_version`, `fixed_version` | str \| null | `dependency` only |
+| `direct_parent` | str \| null | `dependency` only: the direct dependency that brings the package in, e.g. `express@4.16.0` (the package itself when it is direct). Used to group findings into fixes; not part of the fingerprint. `null` when the lockfile does not tell, and for scans stored by version 0.1.0 |
 | `line_start`, `line_end` | int \| null | `secret`, and `config` when available |
 | `resource` | str \| null | `config`: Kubernetes resource name when the scanner reports one |
 | `description` | str | Explanation (rule description for secrets, never matched text) |

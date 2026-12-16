@@ -29,8 +29,9 @@ export function findingsPanel(scan, query, onTriageChanged) {
   // keepRows: after a triage change, list as many rows as before instead of jumping back to the first page.
   async function refresh({ keepRows = false } = {}) {
     if (seq > 0 && !body.isConnected) return;
-    setQuery({ category: state.category, severity: state.severity.join(","), triage: state.triage, fp: state.fp, q: state.q, group: state.group });
+    setQuery({ view: "all", category: state.category, severity: state.severity.join(","), triage: state.triage, fp: state.fp, q: state.q, group: state.group });
     renderTabs();
+    clear.hidden = !(state.category || state.severity.length || state.triage || state.fp || state.q);
     const mine = ++seq;
     try {
       const data = await load(0, keepRows ? Math.min(Math.max(PAGE, items.length), MAX_LIMIT) : PAGE);
@@ -77,21 +78,29 @@ export function findingsPanel(scan, query, onTriageChanged) {
   }
 
   let timer;
+  const clear = h("button", { class: "btn small", type: "button", text: "Clear filters", onclick: () => {
+    clearTimeout(timer);
+    Object.assign(state, { category: "", severity: [], triage: "", fp: false, q: "" });
+    search.value = ""; triage.value = "";
+    filters.querySelectorAll("input[type=checkbox]").forEach((box) => { box.checked = box === groupBox ? state.group : false; });
+    refresh();
+    search.focus();
+  } });
   const search = h("input", { type: "search", placeholder: "Search title, ID or target", "aria-label": "Search findings", value: state.q,
     oninput: (ev) => { clearTimeout(timer); timer = setTimeout(() => { state.q = ev.target.value.trim(); refresh(); }, 250); } });
   const sevBoxes = h("fieldset", {}, h("legend", { text: "Severity" }), SEVERITIES.map((sv) =>
     h("label", {}, h("input", { type: "checkbox", checked: state.severity.includes(sv), onchange: (ev) => {
       state.severity = ev.target.checked ? [...state.severity, sv] : state.severity.filter((x) => x !== sv); refresh();
     } }), sv.charAt(0).toUpperCase() + sv.slice(1))));
-  const triage = h("select", { "aria-label": "Triage status", onchange: (ev) => { state.triage = ev.target.value; refresh(); } },
-    [["", "Any triage status"], ["open", "Open"], ["acknowledged", "Acknowledged"], ["false_positive", "False positive"]]
+  const triage = h("select", { "aria-label": "Status", onchange: (ev) => { state.triage = ev.target.value; refresh(); } },
+    [["", "Any status"], ["open", "Open"], ["acknowledged", "Acknowledged"], ["false_positive", "False positive"]]
       .map(([v, t]) => h("option", { value: v, selected: state.triage === v, text: t })));
-  const toggle = (label, key) => h("label", {}, h("input", { type: "checkbox", checked: state[key],
-    onchange: (ev) => { state[key] = ev.target.checked; refresh(); } }), label);
+  const box = (key) => h("input", { type: "checkbox", checked: state[key], onchange: (ev) => { state[key] = ev.target.checked; refresh(); } });
+  const groupBox = box("group");
+  const filters = h("div", { class: "filters" }, search, sevBoxes, triage, h("label", {}, box("fp"), "Show false positives"),
+    h("label", {}, groupBox, "Group by category"), clear);
 
   refresh();
-  return h("section", { class: "section", "aria-label": "Findings" },
-    h("h2", { text: "Findings" }), tabs,
-    h("div", { class: "filters" }, search, sevBoxes, triage, toggle("Show false positives", "fp"), toggle("Group by category", "group")),
-    body);
+  return h("section", { "aria-label": "Findings" },
+    tabs, filters, body);
 }

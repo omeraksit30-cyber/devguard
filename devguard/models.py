@@ -50,6 +50,7 @@ class RawFinding(BaseModel):
     description: str = ""
     remediation: str = Field(min_length=1)
     reference_url: str | None = None
+    direct_parent: str | None = None  # dependency: the direct dependency that brings it in, "express@4.16.0"
 
 
 class Finding(RawFinding):

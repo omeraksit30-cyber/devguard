@@ -1,8 +1,16 @@
 import { api } from "../api.js";
 import {
-  CATEGORIES, CATEGORY_LABEL, SCANNER_LABEL, baseName, copyButton, errorBox, fmtDuration, fmtTime, h, incompleteBadge, isIncomplete, loading, mount,
-  riskLevelLabel, riskText, safeLink, severityBadge, statusBadge, statusLabel, table,
+  CATEGORIES, CATEGORY_LABEL, SCANNER_LABEL, baseName, copyBox, errorBox, fmtDuration, fmtTime, h, incompleteBadge, isIncomplete, loading, mount,
+  riskLevelLabel, riskText, safeLink, severityBadge, statusBadge, statusLabel, table, TOOL_LABEL,
 } from "../dom.js";
+
+// Why a category has no result, in plain words and in the past tense: the tool may be installed by now.
+// Raw scanner output stays in the scan details.
+export function notChecked({ category, scanner, status, reason }) {
+  const why = { not_installed: `${TOOL_LABEL[scanner]} was not installed`, timeout: "the check took too long",
+    failed: "the check failed", skipped: reason }[status] ?? "the result is unknown";
+  return `${CATEGORY_LABEL[category]} were not checked: ${why}`;
+}
 
 export const SCAN_HEADERS = ["Scan", "Time", "Target", "Label", "Status", { num: "Duration" }, { num: "Findings" }, { num: "Risk" }];
 export const scanRow = (s) => h("tr", {},
@@ -43,34 +51,25 @@ export function categoryCards(summary) {
   });
 }
 
-export function incompleteBanner(scan) {
-  if (scan.status !== "partial" && scan.status !== "failed") return null;
-  const n = scan.summary.risk.scanners_not_run;
-  return h("div", { class: "banner", role: "alert",
-    text: `This scan is incomplete. ${n} scanner(s) did not run. Missing categories are unknown, not clean.` });
-}
-
 // partial: more rows exist than are listed, so group headings show no count.
 export function findingsTable(items, { onOpen, group = false, partial = false, emptyText = "No findings match." } = {}) {
   if (!items.length) return h("div", { class: "table-wrap" }, h("p", { class: "state", text: emptyText }));
   const row = (f) => h("tr", { class: f.triage_status === "false_positive" ? "fp" : null },
     h("td", {}, severityBadge(f.severity)),
-    h("td", { text: CATEGORY_LABEL[f.category] ?? f.category }),
     h("td", { class: "wrap" }, onOpen
       ? h("button", { class: "linklike", type: "button", onclick: () => onOpen(f), text: f.title })
       : h("a", { href: `#/findings/${f.id}`, text: f.title }),
       h("span", { class: "finding-id mono", text: f.rule_or_vulnerability_id })),
     h("td", { class: "wrap mono", text: f.affected_target }),
-    h("td", {}, statusBadge(f.triage_status ?? "open")),
-    h("td", { class: "small", text: fmtTime(f.first_seen) }));
+    h("td", {}, statusBadge(f.triage_status ?? "open")));
   let rows;
   if (group) {
     rows = CATEGORIES.flatMap((c) => {
       const part = items.filter((f) => f.category === c);
-      return part.length ? [h("tr", { class: "group-row" }, h("td", { colspan: 6, text: CATEGORY_LABEL[c] + (partial ? "" : ` (${part.length})`) })), ...part.map(row)] : [];
+      return part.length ? [h("tr", { class: "group-row" }, h("td", { colspan: 4, text: CATEGORY_LABEL[c] + (partial ? "" : ` (${part.length})`) })), ...part.map(row)] : [];
     });
   } else rows = items.map(row);
-  return table(["Severity", "Category", "Title", "Affected target", "Triage", "First seen"], rows);
+  return table(["Severity", "Finding", "Where", "Status"], rows);
 }
 
 // Finding detail body, used by both the drawer and the standalone page.
@@ -106,7 +105,6 @@ export function findingDetail(id, onChanged) {
       h("div", { class: "row" }, save, msg),
       h("p", { class: "small muted", text: "Triage applies to this finding in every scan of the same target. False positives are hidden by default and excluded from the risk score." }));
 
-    const fp = h("span", { class: "mono", title: f.fingerprint, text: f.fingerprint.slice(0, 16) + "…" });
     const location = f.file_path ? f.file_path + (f.line_start ? `:${f.line_start}${f.line_end && f.line_end !== f.line_start ? "–" + f.line_end : ""}` : "") : null;
 
     return [
@@ -122,6 +120,7 @@ export function findingDetail(id, onChanged) {
         kv("File", location && h("span", { class: "mono", text: location })),
         kv("Resource", f.resource),
         kv("Package", f.package_name),
+        kv("Comes in through", f.direct_parent && f.direct_parent !== f.affected_target ? h("span", { class: "mono", text: f.direct_parent }) : null),
         kv("Installed version", f.installed_version && h("span", { class: "mono", text: f.installed_version })),
         kv("Fixed version", f.category === "dependency" ? h("span", { class: "mono", text: f.fixed_version ?? "none published" }) : null),
         kv("Original rating", f.category === "secret"
@@ -130,7 +129,7 @@ export function findingDetail(id, onChanged) {
         kv("Scanner", `${SCANNER_LABEL[f.scanner] ?? f.scanner}${f.scanner_version ? " " + f.scanner_version : ""}`),
         kv("Occurrences", f.occurrences > 1 ? String(f.occurrences) : null),
         kv("Reference", f.reference_url ? safeLink(f.reference_url) : null),
-        kv("Fingerprint", h("span", { class: "row" }, fp, copyButton(f.fingerprint))),
+        kv("Fingerprint", copyBox(f.fingerprint, f.fingerprint.slice(0, 16) + "…")),
         kv("First seen", fmtTime(f.first_seen)),
         kv("Seen in scans", h("span", {}, f.seen_in_scans.flatMap((sid, i) => [i ? ", " : "", h("a", { href: `#/scans/${sid}`, text: `#${sid}` })])))),
       f.description ? h("div", { class: "section" }, h("h3", { text: "Description" }), h("div", { class: "pre", text: f.description })) : null,

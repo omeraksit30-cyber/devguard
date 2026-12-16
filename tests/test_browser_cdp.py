@@ -288,10 +288,12 @@ def test_browser_real_mouse_downloads_and_docs():
             cdp.real_click('nav a[data-nav="history"]')
             cdp.wait_for("document.querySelector('h1')?.textContent === 'History'")
             cdp.real_click('a[href="#/scans/1"]')
-            cdp.wait_for("document.querySelector('h1')?.textContent?.startsWith('Scan #1')")
+            cdp.wait_for("document.querySelector('.scan-meta')?.textContent?.startsWith('Scan #1 ')")
+            cdp.real_click('button[role="tab"]', "All findings")
             cdp.wait_for("document.querySelectorAll('tbody tr').length >= 49")
 
             for ext, label in (("json", "JSON"), ("md", "Markdown"), ("html", "HTML")):
+                cdp.real_click(".menu summary", "Export")
                 cdp.real_click(f'a[href="/api/scans/1/export?format={ext}"]', label)
                 target_file = download_dir / f"devguard-scan-1.{ext}"
                 deadline = time.monotonic() + 10
@@ -307,9 +309,9 @@ def test_browser_real_mouse_downloads_and_docs():
             # 3. Finding drawer, background inert, real Escape key, and auto-close on route change
             cdp.real_click('button[role="tab"]', "Secrets")
             cdp.wait_for("location.hash.includes('category=secret')")
-            cdp.wait_for("document.querySelectorAll('.section tbody tr').length === 4")
+            cdp.wait_for("document.querySelectorAll('section[aria-label=\"Findings\"] tbody tr').length === 4")
 
-            cdp.real_click(".section tbody button.linklike")
+            cdp.real_click("section[aria-label=\"Findings\"] tbody button.linklike")
             cdp.wait_for("Boolean(document.querySelector('.drawer h2'))")
             assert cdp.eval("document.querySelector('main').inert === true")
             assert "Value redacted" in cdp.eval("document.querySelector('.drawer .banner.info')?.textContent")
@@ -326,11 +328,11 @@ def test_browser_real_mouse_downloads_and_docs():
             cdp.real_key("Escape", "Escape", 27)
             cdp.wait_for("!document.querySelector('.drawer')")
             assert cdp.eval("document.querySelector('main').inert === false")
-            cdp.wait_for("document.querySelectorAll('.section tbody tr').length === 3")
+            cdp.wait_for("document.querySelectorAll('section[aria-label=\"Findings\"] tbody tr').length === 3")
 
             cdp.real_click("label", "Show false positives")
-            cdp.wait_for("document.querySelectorAll('.section tbody tr.fp').length === 1")
-            cdp.real_click(".section tbody tr.fp button.linklike")
+            cdp.wait_for("document.querySelectorAll('section[aria-label=\"Findings\"] tbody tr.fp').length === 1")
+            cdp.real_click("section[aria-label=\"Findings\"] tbody tr.fp button.linklike")
             cdp.wait_for("Boolean(document.querySelector('.drawer h2'))")
             cdp.eval("""(() => {
                 const s = document.querySelector('#triage-status');
@@ -341,7 +343,7 @@ def test_browser_real_mouse_downloads_and_docs():
             cdp.real_click('.drawer button[type="submit"]', "Save")
             cdp.wait_for("document.querySelector('.drawer [role=\"status\"]')?.textContent === 'Saved.'")
             cdp.real_click('.drawer a[href="#/scans/2"]')
-            cdp.wait_for("document.querySelector('h1')?.textContent?.startsWith('Scan #2')")
+            cdp.wait_for("document.querySelector('.scan-meta')?.textContent?.startsWith('Scan #2 ')")
             assert not cdp.eval("Boolean(document.querySelector('.drawer'))")
             assert cdp.eval("document.querySelector('main').inert === false")
 
@@ -408,7 +410,7 @@ def test_browser_real_mouse_downloads_and_docs():
 
 
 NARROW_ROUTES = ("/", "/scans/new", "/history", "/history?target=/home/someone/projects/a-deliberately-long-directory-name"
-                 "/services/payments-api/vulnerable-app", "/compare", "/evaluation", "/scans/1")
+                 "/services/payments-api/vulnerable-app", "/compare", "/evaluation", "/scans/1", "/scans/1?view=all", "/scans/1?view=details", "/scans/2")
 
 
 @pytest.mark.integration
@@ -570,7 +572,7 @@ def test_browser_incomplete_scans_never_read_as_clean_or_improved():
             assert cdp.eval("document.getElementById('app').textContent.includes('Secrets were not checked: Gitleaks was not installed')")
 
             # The failed scan has no score — not "0".
-            open_route("/scans/4")
+            open_route("/scans/4?view=details")
             assert cdp.eval(f"({risk_card}).querySelector('.stat').textContent") == "—"
             card_text = cdp.eval(f"({risk_card}).textContent")
             assert "Level: Unknown" in card_text and "Incomplete — 3 scanner(s) did not run" in card_text
@@ -719,7 +721,7 @@ def test_browser_every_finding_is_reachable_in_a_long_list():
     """H2: 620 findings were announced as shown, but the table ended at 500."""
     with open_app(lambda conn: seed_scan(conn, "/srv/big", findings=620)) as (cdp, base):
         rows = "document.querySelectorAll('section[aria-label=\"Findings\"] tbody tr').length"
-        go(cdp, base, "/scans/1", f"{rows} > 0")
+        go(cdp, base, "/scans/1?view=all", f"{rows} > 0")
         assert cdp.eval(rows) == 100
         assert cdp.eval(f"{APP_TEXT}.includes('Showing 100 of 620')")
         for expected in (200, 300, 400, 500, 600, 620):
@@ -781,7 +783,7 @@ def test_browser_desktop_layout_fixes():
         cut = "[...document.querySelectorAll('.table-wrap')].filter(w => w.scrollWidth > w.clientWidth).length"
         assert cdp.eval(cut) == 0
 
-        go(cdp, base, "/scans/1", "document.querySelectorAll('.finding-id').length > 0")
+        go(cdp, base, "/scans/1?view=all", "document.querySelectorAll('.finding-id').length > 0")
         assert cdp.eval(cut) == 0
         assert cdp.eval("[...document.querySelectorAll('.finding-id')].every("
                         "e => e.offsetHeight <= parseFloat(getComputedStyle(e).lineHeight) + 1)")
@@ -801,7 +803,7 @@ def test_browser_cards_hold_their_labels_and_number_headers_align():
         db.update_scan(conn, sid, status="partial")
 
     with open_app(seed) as (cdp, base):
-        go(cdp, base, "/scans/1", f"{APP_TEXT}.includes('Incomplete — 1 scanner(s) did not run')")
+        go(cdp, base, "/scans/1?view=details", f"{APP_TEXT}.includes('Incomplete — 1 scanner(s) did not run')")
         assert cdp.eval("[...document.querySelectorAll('.card')].filter(c => c.scrollWidth > c.clientWidth).length") == 0
         assert cdp.eval("[...document.querySelectorAll('.card .badge')].every(b =>"
                         " b.getBoundingClientRect().right <= b.closest('.card').getBoundingClientRect().right)")
@@ -831,7 +833,7 @@ def test_browser_add_scan_and_remove_a_project(tmp_path):
         cdp.real_type("#target", f'  "{folder}" ')
         cdp.real_click("#confirm")
         cdp.real_click('button[type="submit"]', "Scan")
-        cdp.wait_for("document.querySelector('h1')?.textContent?.startsWith('Scan #1')")
+        cdp.wait_for("document.querySelector('.scan-meta')?.textContent?.startsWith('Scan #1 ')")
 
         go(cdp, base, "/", f"{APP_TEXT}.includes('Scan failed, result unknown')")
         assert cdp.eval("document.querySelector('.projects h3 a[href=\"#/scans/1\"]').textContent") == "shop api"
@@ -842,14 +844,14 @@ def test_browser_add_scan_and_remove_a_project(tmp_path):
                      s.dispatchEvent(new Event('change', { bubbles: true })); })()""")
         assert cdp.eval("document.getElementById('confirm').getClientRects().length") == 0
         cdp.real_click('button[type="submit"]', "Scan")
-        cdp.wait_for("document.querySelector('h1')?.textContent?.startsWith('Scan #2')")
+        cdp.wait_for("document.querySelector('.scan-meta')?.textContent?.startsWith('Scan #2 ')")
 
         go(cdp, base, "/", f"{APP_TEXT}.includes('Scan failed, result unknown')")
         cdp.eval("window.confirm = () => true")
         cdp.real_click("button.linklike", "Remove")
         cdp.wait_for(f"{APP_TEXT}.includes('Past projects (1)')")
         go(cdp, base, "/scans/2")        # its scans are kept
-        assert cdp.eval("document.querySelector('h1').textContent").startswith("Scan #2")
+        assert cdp.eval("document.querySelector('.scan-meta').textContent").startswith("Scan #2")
 
 
 @pytest.mark.integration
@@ -865,3 +867,102 @@ def test_browser_project_columns_line_up_in_every_row():
         for part in (".project-state", ".project-actions"):
             assert cdp.eval(f"new Set([...document.querySelectorAll('.project {part}')]"
                             ".map(e => Math.round(e.getBoundingClientRect().left))).size") == 1
+
+
+def seed_recorded(conn, target, skip=()):
+    """The recorded reports of vulnerable-app stored as one scan; categories in `skip` did not run."""
+    from devguard import db
+    from devguard.adapters.gitleaks_secret import GitleaksSecretAdapter
+    from devguard.adapters.trivy_config import TrivyConfigAdapter
+    from devguard.adapters.trivy_dependency import TrivyDependencyAdapter
+    from devguard.engine.normalize import to_findings
+    from devguard.engine.risk import risk_score
+
+    sid = db.create_scan(conn, target, None)
+    for adapter, name in ((TrivyDependencyAdapter(), "trivy_dependency"), (GitleaksSecretAdapter(), "gitleaks"),
+                          (TrivyConfigAdapter(), "trivy_config")):
+        if adapter.category in skip:
+            db.update_scanner_run(conn, sid, adapter.name, status="not_installed", error_message="not found on PATH")
+            continue
+        report = json.loads((ROOT / "tests" / "samples" / f"{name}_vulnerable-app.json").read_text())
+        rows = to_findings(adapter.parse(report, Path("fixtures/vulnerable-app")), adapter.name, adapter.category)
+        db.insert_findings(conn, [{**r, "scan_id": sid, "first_seen": db.utcnow()} for r in rows])
+        db.update_scanner_run(conn, sid, adapter.name, status="success", findings_count=len(rows))
+    db.update_scan(conn, sid, status="partial" if skip else "completed", started_at=db.utcnow(), finished_at=db.utcnow(),
+                   elapsed_ms=900, risk_score=risk_score(db.get_findings(conn, sid), {}))
+    return sid
+
+
+HEADLINE = "document.querySelector('.headline')?.textContent"
+
+
+@pytest.mark.integration
+def test_browser_fix_list_leads_the_result():
+    with open_app(lambda conn: seed_recorded(conn, "/srv/shop-api")) as (cdp, base):
+        go(cdp, base, "/scans/1", "document.querySelectorAll('.fix').length > 0")
+        assert cdp.eval("document.querySelector('h1').textContent") == "shop-api"
+        assert cdp.eval(HEADLINE) == "7 fixes to make. Start with minimist."
+        assert cdp.eval(f"{APP_TEXT}.includes('49 findings come from 3 packages and 4 files.')")
+        assert cdp.eval("document.querySelectorAll('.fix').length") == 7
+        assert cdp.eval("document.querySelector('.fix h3').textContent") == "Update minimist 1.2.0 to 1.2.6 or newer"
+        assert cdp.eval("document.querySelectorAll('.fix code.command').length") == 3
+        assert not cdp.eval(f"{APP_TEXT}.includes('Since scan')")              # there is no earlier scan
+        assert not cdp.eval(f"{APP_TEXT}.includes('false alarm')")             # that button belongs to stage A4
+        cdp.real_click(".risk summary", "Why?")
+        assert cdp.eval(f"{APP_TEXT}.includes('145 = 1 critical × 10 + 19 high × 5 + 11 medium × 2 + 18 low × 1')")
+
+        cdp.real_click(".fix summary", "Show findings")
+        cdp.wait_for("document.querySelectorAll('.fix:first-child .fix-findings li').length === 2")
+        cdp.real_click(".fix:first-child .fix-findings button")
+        cdp.wait_for("Boolean(document.querySelector('.drawer h2'))")
+        cdp.real_key("Escape", "Escape", 27)
+
+        cdp.real_click('button[role="tab"]', "All findings")
+        rows = "document.querySelectorAll('section[aria-label=\"Findings\"] tbody tr').length"
+        cdp.wait_for(f"{rows} === 49")
+        assert "view=all" in cdp.eval("location.hash")
+        assert cdp.eval("[...document.querySelectorAll('button')].find(b => b.textContent === 'Clear filters').hidden") is True
+        cdp.real_click("label", "Critical")
+        cdp.wait_for(f"{rows} === 1")
+        cdp.real_click("button", "Clear filters")
+        cdp.wait_for(f"{rows} === 49")
+        assert cdp.eval("document.querySelectorAll('fieldset input:checked').length") == 0
+        cdp.real_click('button[role="tab"]', "Scan details")
+        cdp.wait_for(f"{APP_TEXT}.includes('Trivy (configuration)')")
+
+
+@pytest.mark.integration
+def test_browser_copy_works_or_says_that_it_did_not():
+    with open_app(lambda conn: seed_recorded(conn, "/srv/shop-api")) as (cdp, base):
+        go(cdp, base, "/scans/1", "document.querySelectorAll('.fix').length > 0")
+        command = 'npm install "minimist@^1.2.6"'
+        cdp.eval("""Object.defineProperty(navigator, 'clipboard', { configurable: true,
+                    value: { writeText: async (t) => { window.copied = t; } } })""")
+        cdp.real_click(".fix button", "Copy")
+        cdp.wait_for("document.querySelector('.fix button').textContent === 'Copied'")
+        assert cdp.eval("window.copied") == command
+        cdp.eval("Object.defineProperty(navigator, 'clipboard', { configurable: true, value: undefined })")
+        cdp.real_click(".fix button")
+        cdp.wait_for("document.querySelector('.fix [role=\"status\"]').textContent.startsWith('Could not copy')")
+        assert cdp.eval("getSelection().toString()") == command
+
+
+@pytest.mark.integration
+def test_browser_result_says_what_changed_and_what_was_not_checked():
+    from devguard import db
+
+    def seed(conn):
+        seed_recorded(conn, "/srv/shop-api")
+        second = seed_recorded(conn, "/srv/shop-api", skip=("secret",))
+        conn.execute("DELETE FROM findings WHERE scan_id=? AND category='dependency'", (second,))
+        db.update_scanner_run(conn, second, "trivy-dependency", findings_count=0)
+
+    with open_app(seed) as (cdp, base):
+        go(cdp, base, "/scans/2", f"!!({HEADLINE})")
+        assert cdp.eval(HEADLINE) == "Secrets were not checked. At least 2 fixes to make. Start with k8s/deployment.yaml."
+        since = cdp.eval("document.querySelector('.since').textContent")
+        assert since == "Since scan #1: 22 resolved, 0 new, 23 still there. Secrets could not be compared. See the details"
+        assert cdp.eval(f"{APP_TEXT}.includes('Secrets were not checked: Gitleaks was not installed.')")
+        cdp.real_click(".since a")
+        cdp.wait_for("document.querySelector('h1')?.textContent === 'Compare scans'")
+        assert cdp.eval("location.hash") == "#/compare?base=1&head=2"

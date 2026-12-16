@@ -10,7 +10,7 @@ from typing import Any, Iterable, Iterator
 
 from .engine.compare import compare_scans
 from .engine.normalize import sort_findings
-from .engine.risk import risk_level, risk_score
+from .engine.risk import WEIGHTS, risk_level, risk_score
 from .models import CATEGORIES, INCOMPLETE_RUN_STATUSES, SCANNER_CATEGORY, SEVERITY_ORDER
 
 SCHEMA = """
@@ -102,7 +102,7 @@ FINDING_COLUMNS = (
     "scan_id", "scanner", "category", "rule_or_vulnerability_id", "title", "severity",
     "original_severity", "affected_target", "file_path", "package_name", "installed_version",
     "fixed_version", "line_start", "line_end", "resource", "description", "remediation",
-    "reference_url", "fingerprint", "first_seen", "occurrences",
+    "reference_url", "fingerprint", "first_seen", "occurrences", "direct_parent",
 )
 
 
@@ -204,6 +204,13 @@ def list_scans(conn: sqlite3.Connection, target_path: str | None = None, status:
     sql = "SELECT * FROM scans" + (" WHERE " + " AND ".join(where) if where else "")
     sql += " ORDER BY id DESC LIMIT ? OFFSET ?"
     return [dict(r) for r in conn.execute(sql, (*params, limit, offset))]
+
+
+def previous_scan_id(conn: sqlite3.Connection, scan: dict[str, Any]) -> int | None:
+    """The last scan of the same target before this one that has a result to compare with."""
+    r = conn.execute("SELECT MAX(id) AS id FROM scans WHERE target_path=? AND id<? AND status IN ('completed', 'partial')",
+                     (scan["target_path"], scan["id"])).fetchone()
+    return r["id"]
 
 
 def update_scan(conn: sqlite3.Connection, scan_id: int, **fields: Any) -> None:
@@ -403,6 +410,7 @@ def build_summary(scan: dict[str, Any], runs: list[dict[str, Any]],
             "count": r["findings_count"] if r["status"] == "success" else None,
             "reason": r["skip_reason"] or r["error_message"],
         }
+    counted = [f["severity"] for f in findings if f.get("triage_status") != "false_positive"]
     not_run = sum(1 for r in runs if r["status"] in INCOMPLETE_RUN_STATUSES)
     incomplete = scan["status"] in ("partial", "failed")
     return {
@@ -415,6 +423,8 @@ def build_summary(scan: dict[str, Any], runs: list[dict[str, Any]],
             "level": risk_level(scan["risk_score"], incomplete),
             "incomplete": incomplete,
             "scanners_not_run": not_run,
+            # How the score adds up with today's triage. An older scan keeps the score it finished with (D27).
+            "parts": [{"severity": s, "count": counted.count(s), "weight": WEIGHTS[s]} for s in SEVERITY_ORDER],
         },
     }
 
