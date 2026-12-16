@@ -40,13 +40,21 @@ Changes made after testing were not seen by the participants.
 
 ## 5. Interface changes measured on the application (not a user test)
 
-These figures are counted on the running application, for the old interface (`v1-baseline`, commit `dd40471`) and the new one, with the same sample project. They describe the interface. They do not show that people are faster or make fewer mistakes. The numbers will be measured once the code is frozen.
+These figures are counted on the running application, for the old interface (`v1-baseline`, commit `dd40471`) and the new one, with the same sample project. They describe the interface. They do not show that people are faster or make fewer mistakes.
 
 | What is counted | v1 | v2 |
 |-----------------|----|----|
-| | | |
+| Configuration file edits before a new folder can be scanned | 1 | 0 |
+| Server restarts before a new folder can be scanned | 1 | 0 |
+| Entries listed on the result page when it opens | 49 | 7 |
+| Height of that page at 1280x800 | 4224 px | 1477 px |
+| Ready-to-copy update command on that page | no | yes |
+| Clicks to mark the two `.env.example` findings as false alarms | 10 | 1 |
+| Extra clicks after the second scan to see how many findings were resolved | 2 | 0 |
 
-Measured commit (v2): &nbsp; · Date: &nbsp; · Method: &nbsp;
+- **Measured commit (v2):** `610b21a`
+- **Date:** 2026-12-16
+- **Method:** headless Chrome on Linux, 1280x800, with a copy of `fixtures/vulnerable-app`. The dependency results were replayed from a recorded Trivy report. The configuration edit and the restart are taken from the v1 README.
 
 ## 6. Traceability
 

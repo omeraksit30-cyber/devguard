@@ -150,7 +150,15 @@ Results, coverage and reproduction commands for version 0.1.0 are in [docs/audit
 
 ### Tested platforms
 
-The table describes version 0.1.0 and has not been updated for 0.2.0 yet.
+Version 0.2.0 (commit `610b21a`):
+
+| Platform | Unit tests | Integration and browser tests |
+|----------|-----------|-------------------------------|
+| Linux x86_64, Python 3.13, Chrome | 255 passed, 6 skipped | 25 passed (Trivy dependency report replayed from a recording) |
+| macOS | pending | pending |
+| Windows | not tested | not tested |
+
+Version 0.1.0:
 
 | Platform | Unit tests | Real scanners | UI in a browser |
 |----------|-----------|---------------|-----------------|
