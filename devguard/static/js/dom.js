@@ -34,7 +34,7 @@ const STATUS = {
   partial: ["Partial", "st-warn"], skipped: ["Skipped", "st-neutral"], pending: ["Pending", "st-neutral"],
   queued: ["Queued", "st-neutral"], running: ["Running", "st-busy"],
   failed: ["Failed", "st-bad"], timeout: ["Timed out", "st-bad"], not_installed: ["Not installed", "st-bad"], error: ["Error", "st-bad"],
-  open: ["Open", "st-neutral"], acknowledged: ["Acknowledged", "st-ok"], false_positive: ["False positive", "st-warn"],
+  open: ["Open", "st-neutral"], acknowledged: ["Known, fix later", "st-ok"], false_positive: ["False alarm", "st-warn"],
 };
 export const statusLabel = (st) => (STATUS[st] ?? [cap(String(st))])[0];
 export const statusBadge = (st) => h("span", { class: "badge " + (STATUS[st]?.[1] ?? "st-neutral"), text: statusLabel(st) });

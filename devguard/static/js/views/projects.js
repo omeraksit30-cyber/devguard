@@ -3,6 +3,7 @@ import { api } from "../api.js";
 import { SEVERITIES, TOOL_LABEL, copyBox, fmtWhen, h, mount } from "../dom.js";
 import { navigate } from "../router.js";
 import { notChecked } from "./components.js";
+import { onTriage } from "./triage.js";
 
 const busy = (scan) => scan && ["queued", "running"].includes(scan.status);
 
@@ -13,7 +14,7 @@ export function describe(p) {
   if (busy(scan)) return { title: "Scan in progress…", details: [] };
   const when = `Scanned ${fmtWhen(scan.started_at ?? scan.created_at)}`;
   const counts = SEVERITIES.filter((s) => p.by_severity[s]).slice(0, 2).map((s) => `${p.by_severity[s]} ${s}`).join(", ");
-  const triaged = p.fix_count === 0 && scan.findings_total > 0 ? "All findings are marked as known or as false alarms" : "";
+  const triaged = p.fix_count === 0 && scan.findings_total > 0 ? "All findings are marked as “Known, fix later” or “False alarm”" : "";
   const fixes = p.fix_count ? `${p.fix_count} ${p.fix_count === 1 ? "fix" : "fixes"} to make` : "";
   const title = scan.status === "failed" ? "Scan failed, result unknown"
     : scan.incomplete ? (fixes ? `Incomplete scan, at least ${fixes}` : "Incomplete scan")
@@ -90,6 +91,7 @@ export async function projects(root, ctx) {
     own.length ? list(own) : firstRun(samples, error),
     folded("Sample projects", samples), folded("Past projects", past),
     toolLine(tools));
+  onTriage(ctx.alive, ctx.reload);
 
   // While a scan runs, look for its result. The page is redrawn only when a scan changed state.
   const states = (items) => items.map((p) => `${p.path}:${p.latest_scan?.id}:${p.latest_scan?.status}`).sort().join("|");

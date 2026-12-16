@@ -93,6 +93,12 @@ class TriageUpdate(BaseModel):
     note: str | None = Field(default=None, max_length=1000)
 
 
+class BulkTriageUpdate(TriageUpdate):
+    """A note that is not sent stays as it is; null or an empty note removes it."""
+
+    finding_ids: list[int] = Field(min_length=1, max_length=500)
+
+
 class ScannerRun(BaseModel):
     model_config = ConfigDict(extra="forbid")
 

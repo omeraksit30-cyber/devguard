@@ -316,32 +316,24 @@ def test_browser_real_mouse_downloads_and_docs():
             assert cdp.eval("document.querySelector('main').inert === true")
             assert "Value redacted" in cdp.eval("document.querySelector('.drawer .banner.info')?.textContent")
 
-            cdp.eval("""(() => {
-                const s = document.querySelector('#triage-status');
-                s.value = 'false_positive';
-                s.dispatchEvent(new Event('change', { bubbles: true }));
-            })()""")
             cdp.real_type("#triage-note", "real mouse triage test")
-            cdp.real_click('.drawer button[type="submit"]', "Save")
-            cdp.wait_for("document.querySelector('.drawer form [role=\"status\"]')?.textContent === 'Saved.'")
+            cdp.real_click(".drawer .statuses button", "False alarm")
+            cdp.wait_for("document.querySelector('#toast').textContent === 'Marked as “False alarm”.Undo'")
 
             cdp.real_key("Escape", "Escape", 27)
             cdp.wait_for("!document.querySelector('.drawer')")
             assert cdp.eval("document.querySelector('main').inert === false")
             cdp.wait_for("document.querySelectorAll('section[aria-label=\"Findings\"] tbody tr').length === 3")
 
-            cdp.real_click("label", "Show false positives")
+            cdp.real_click("label", "Show false alarms")
             cdp.wait_for("document.querySelectorAll('section[aria-label=\"Findings\"] tbody tr.fp').length === 1")
             cdp.real_click("section[aria-label=\"Findings\"] tbody tr.fp button.linklike")
             cdp.wait_for("Boolean(document.querySelector('.drawer h2'))")
-            cdp.eval("""(() => {
-                const s = document.querySelector('#triage-status');
-                s.value = 'open';
-                s.dispatchEvent(new Event('change', { bubbles: true }));
-            })()""")
+            assert cdp.eval("document.querySelector('#triage-note').value") == "real mouse triage test"
             cdp.real_type("#triage-note", "")
-            cdp.real_click('.drawer button[type="submit"]', "Save")
-            cdp.wait_for("document.querySelector('.drawer form [role=\"status\"]')?.textContent === 'Saved.'")
+            cdp.real_click(".drawer .statuses button", "Open")
+            cdp.wait_for("document.querySelector('#toast').textContent === 'Marked as “Open”.Undo'")
+            cdp.real_click(".drawer summary", "Technical details")
             cdp.real_click('.drawer a[href="#/scans/2"]')
             cdp.wait_for("document.querySelector('.scan-meta')?.textContent?.startsWith('Scan #2 ')")
             assert not cdp.eval("Boolean(document.querySelector('.drawer'))")
@@ -907,7 +899,8 @@ def test_browser_fix_list_leads_the_result():
         assert cdp.eval("document.querySelector('.fix h3').textContent") == "Update minimist 1.2.0 to 1.2.6 or newer"
         assert cdp.eval("document.querySelectorAll('.fix code.command').length") == 3
         assert not cdp.eval(f"{APP_TEXT}.includes('Since scan')")              # there is no earlier scan
-        assert not cdp.eval(f"{APP_TEXT}.includes('false alarm')")             # that button belongs to stage A4
+        assert cdp.eval("[...document.querySelectorAll('.fix .fix-body > .row button')].map(b => b.textContent).filter(x => x.startsWith('Mark'))") == [
+            "Mark both as false alarms", "Mark both as false alarms", "Mark all 19 as false alarms", "Mark all 4 as false alarms"]
         cdp.real_click(".risk summary", "Why?")
         assert cdp.eval(f"{APP_TEXT}.includes('145 = 1 critical × 10 + 19 high × 5 + 11 medium × 2 + 18 low × 1')")
 
@@ -967,3 +960,132 @@ def test_browser_result_says_what_changed_and_what_was_not_checked():
         cdp.real_click(".since a")
         cdp.wait_for("document.querySelector('h1')?.textContent === 'Compare scans'")
         assert cdp.eval("location.hash") == "#/compare?base=1&head=2"
+
+
+UNDO = "[...document.querySelectorAll('#toast button')].some(b => b.textContent === 'Undo')"
+FIXES = "document.querySelectorAll('.fix').length"
+PRESSED = "[...document.querySelectorAll('.statuses button')].filter(b => b.getAttribute('aria-pressed') === 'true').map(b => b.textContent).join()"
+SAVING_FAILS = """(() => { const real = window.fetch; window.realFetch = real;
+    window.fetch = (url, o) => (o?.method === 'PUT' ? Promise.reject(new TypeError('down')) : real(url, o)); })()"""
+
+
+def stored(cdp, scan_id=1):
+    """[id, status, note] of every finding, read from the API."""
+    return cdp.eval(f"fetch('/api/scans/{scan_id}/findings?triage=all&limit=2000').then(r => r.json())"
+                    ".then(d => d.items.map(f => [f.id, f.triage_status, f.triage_note]))")
+
+
+@pytest.mark.integration
+def test_browser_sample_secrets_become_false_alarms_in_one_click_and_back():
+    """Done criterion of A4: both findings of .env.example with one click, and back."""
+    with open_app(lambda conn: seed_recorded(conn, "/srv/shop-api"), height=800) as (cdp, base):
+        go(cdp, base, "/scans/1", f"{FIXES} === 7")
+        before = stored(cdp)
+        assert cdp.eval("""(() => { const li = [...document.querySelectorAll('.fix')].find(x => x.textContent.includes('.env.example'));
+            const b = [...li.querySelectorAll('button')].find(x => x.textContent === 'Mark both as false alarms');
+            return Boolean(b) && !b.closest('details') && b.offsetHeight > 0; })()""")
+        cdp.real_click('.fix button[aria-label$=".env.example"]', "Mark both as false alarms")
+        cdp.wait_for(f"{FIXES} === 6 && {UNDO}")
+        shown_at = time.monotonic()
+        assert cdp.eval("document.querySelector('#toast').getAttribute('role')") == "status"
+        assert cdp.eval("document.querySelector('#toast').textContent") == "2 findings marked as “False alarm”.Undo"
+        assert cdp.eval(f"{APP_TEXT}.includes('Not listed: 2 marked as “False alarm”.')")
+        assert cdp.eval(f"{APP_TEXT}.includes('Risk 135')")
+        assert sum(status == "false_positive" for _, status, _ in stored(cdp)) == 2
+        assert time.monotonic() - shown_at < 5, "the machine is too slow to judge the six seconds"
+        cdp.real_click("#toast button", "Undo")
+        cdp.wait_for(f"{FIXES} === 7")
+        assert stored(cdp) == before and cdp.eval(f"{APP_TEXT}.includes('Risk 145')")
+
+        cdp.real_click('.fix button[aria-label$=".env.example"]', "Mark both as false alarms")
+        cdp.wait_for(UNDO)
+        start = time.monotonic()
+        cdp.wait_for(f"!({UNDO})")
+        assert 5 < time.monotonic() - start < 8
+
+
+@pytest.mark.integration
+def test_browser_a_mark_that_cannot_be_saved_changes_nothing():
+    with open_app(lambda conn: seed_recorded(conn, "/srv/shop-api"), height=800) as (cdp, base):
+        go(cdp, base, "/scans/1", f"{FIXES} === 7")
+        before = stored(cdp)
+        cdp.eval(SAVING_FAILS)
+        cdp.real_click('.fix button[aria-label$=".env.example"]', "Mark both as false alarms")
+        cdp.wait_for("document.querySelector('.fix [role=\"alert\"]:not(:empty)')?.textContent.startsWith('Not saved.')")
+        assert cdp.eval(FIXES) == 7 and not cdp.eval(UNDO)
+        assert cdp.eval("document.querySelector('.fix button[aria-label$=\".env.example\"]').disabled") is False
+
+        cdp.real_click(".fix summary", "Show findings")
+        cdp.wait_for("Boolean(document.querySelector('.fix-findings button'))")
+        cdp.real_click(".fix-findings button")
+        cdp.wait_for(f"{PRESSED} === 'Open'")
+        cdp.real_click(".statuses button", "False alarm")
+        cdp.wait_for("document.querySelector('.drawer .banner.error')?.textContent.startsWith('Not saved.')")
+        assert cdp.eval(PRESSED) == "Open" and not cdp.eval(UNDO)
+        cdp.eval("window.fetch = window.realFetch")
+        assert stored(cdp) == before
+
+
+@pytest.mark.integration
+def test_browser_drawer_marks_at_once_and_undo_restores_status_and_note():
+    from devguard import db
+
+    def seed(conn):
+        seed_recorded(conn, "/srv/shop-api")
+        first = db.load_findings(conn, db.get_scan(conn, 1))[0]
+        db.set_triage(conn, "/srv/shop-api", first["fingerprint"], "acknowledged", "waiting for a release")
+
+    with open_app(seed, width=1280, height=800) as (cdp, base):
+        go(cdp, base, "/scans/1?view=all", "document.querySelectorAll('tbody button.linklike').length === 49")
+        cdp.real_click("tbody button.linklike")
+        cdp.wait_for(f"{PRESSED} === 'Known, fix later'")
+        # All three buttons are on the screen, uncovered, before anybody scrolls.
+        assert cdp.eval("""(() => { const all = [...document.querySelectorAll('.statuses button')];
+            return document.querySelector('.drawer').scrollTop === 0 && all.map(b => b.textContent).join('|') === 'Open|Known, fix later|False alarm'
+              && all.every(b => { const r = b.getBoundingClientRect();
+                return r.top >= 0 && r.bottom <= 800 && r.left >= 0 && r.right <= 1280 && document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2) === b; }); })()""")
+        assert cdp.eval("document.querySelector('.drawer details').open") is False
+        assert cdp.eval("document.querySelector('.drawer form').textContent.includes('Do not paste secret values here.')")
+        before = stored(cdp)
+
+        cdp.real_type("#triage-note", "only used in tests")
+        cdp.real_click(".statuses button", "False alarm")
+        cdp.wait_for(f"{UNDO} && {PRESSED} === 'False alarm'")
+        assert [f[1:] for f in stored(cdp) if f[1] != "open"] == [["false_positive", "only used in tests"]]
+        cdp.real_click("#toast button", "Undo")                  # not covered by the drawer
+        cdp.wait_for(f"{PRESSED} === 'Known, fix later' && document.querySelector('#triage-note').value === 'waiting for a release'")
+        assert stored(cdp) == before
+
+        # A new change closes the previous Undo: the one that is shown belongs to the last change only.
+        cdp.real_click(".statuses button", "False alarm")
+        cdp.wait_for("document.querySelector('#toast').textContent.includes('“False alarm”')")
+        cdp.real_click(".statuses button", "Open")
+        cdp.wait_for("document.querySelector('#toast').textContent.includes('“Open”')")
+        assert cdp.eval("document.querySelectorAll('#toast button').length") == 1
+        cdp.real_click("#toast button", "Undo")
+        cdp.wait_for(f"{PRESSED} === 'False alarm'")
+
+        title = "document.querySelector('.drawer h2')?.textContent"
+        page = "document.querySelector('.drawer-head a').getAttribute('href')"
+        first = cdp.eval(page)
+        assert cdp.eval("[...document.querySelectorAll('.drawer-head button')].map(b => [b.textContent, b.disabled])") == [
+            ["Previous", True], ["Next", False], ["Close", False]]
+        cdp.real_click(".drawer-head button", "Next")
+        cdp.wait_for(f"{page} !== '{first}' && Boolean({title})")
+        cdp.real_click(".drawer-head button", "Previous")
+        cdp.wait_for(f"{page} === '{first}' && Boolean({title})")
+
+
+@pytest.mark.integration
+def test_browser_drawer_and_undo_fit_a_phone():
+    with open_app(lambda conn: seed_recorded(conn, "/srv/shop-api"), width=375, height=812, mobile=True) as (cdp, base):
+        go(cdp, base, "/scans/1", f"{FIXES} === 7")
+        cdp.real_click(".fix summary", "Show findings")
+        cdp.wait_for("Boolean(document.querySelector('.fix-findings button'))")
+        cdp.real_click(".fix-findings button")
+        cdp.wait_for("Boolean(document.querySelector('.statuses'))")
+        cdp.real_click(".statuses button", "Known, fix later")
+        cdp.wait_for(UNDO)
+        assert cdp.eval("""(() => { const d = document.querySelector('.drawer'), t = document.querySelector('.toast').getBoundingClientRect();
+            return d.scrollWidth <= d.clientWidth && t.left >= 0 && t.right <= 375 && t.bottom <= 812; })()""")
+        cdp.real_click('.drawer button[type="submit"]', "Save note")   # the message does not cover it

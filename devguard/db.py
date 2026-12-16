@@ -332,16 +332,36 @@ def triage_map(conn: sqlite3.Connection, target_path: str) -> dict[str, dict[str
         "SELECT * FROM triage WHERE target_path=?", (target_path,))}
 
 
+_UPSERT_TRIAGE = (
+    "INSERT INTO triage (target_path, fingerprint, status, note, updated_at) VALUES (?, ?, ?, ?, ?) "
+    "ON CONFLICT(target_path, fingerprint) DO UPDATE SET status=excluded.status, "
+    "note=excluded.note, updated_at=excluded.updated_at")
+
+
 def set_triage(conn: sqlite3.Connection, target_path: str, fingerprint: str,
                status: str, note: str | None) -> dict[str, Any]:
     now = utcnow()
     with transaction(conn):
-        conn.execute(
-            "INSERT INTO triage (target_path, fingerprint, status, note, updated_at) VALUES (?, ?, ?, ?, ?) "
-            "ON CONFLICT(target_path, fingerprint) DO UPDATE SET status=excluded.status, "
-            "note=excluded.note, updated_at=excluded.updated_at",
-            (target_path, fingerprint, status, note, now))
+        conn.execute(_UPSERT_TRIAGE, (target_path, fingerprint, status, note, now))
     return {"status": status, "note": note, "updated_at": now}
+
+
+def set_triage_many(conn: sqlite3.Connection, scan: dict[str, Any], finding_ids: list[int], status: str,
+                    note: str | None, keep_note: bool) -> list[dict[str, Any]] | None:
+    """Mark findings of one scan, all or nothing. Returns what they were, or None if one is not in the scan."""
+    with transaction(conn):
+        fingerprints = {f["id"]: f["fingerprint"] for f in get_findings(conn, scan["id"])}
+        ids = list(dict.fromkeys(finding_ids))
+        if not set(ids) <= set(fingerprints):
+            return None
+        current, now = triage_map(conn, scan["target_path"]), utcnow()
+        previous = []
+        for i in ids:
+            old = current.get(fingerprints[i], {"status": "open", "note": None})
+            previous.append({"finding_id": i, "status": old["status"], "note": old["note"]})
+            conn.execute(_UPSERT_TRIAGE, (scan["target_path"], fingerprints[i], status,
+                                          old["note"] if keep_note else note, now))
+        return previous
 
 
 # ---------------------------------------------------------------- evaluation runs

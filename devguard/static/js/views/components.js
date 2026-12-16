@@ -3,6 +3,7 @@ import {
   CATEGORIES, CATEGORY_LABEL, SCANNER_LABEL, baseName, copyBox, errorBox, fmtDuration, fmtTime, h, incompleteBadge, isIncomplete, loading, mount,
   riskLevelLabel, riskText, safeLink, severityBadge, statusBadge, statusLabel, table, TOOL_LABEL,
 } from "../dom.js";
+import { STATUSES, mark, onTriage } from "./triage.js";
 
 // Why a category has no result, in plain words and in the past tense: the tool may be installed by now.
 // Raw scanner output stays in the scan details.
@@ -52,12 +53,14 @@ export function categoryCards(summary) {
 }
 
 // partial: more rows exist than are listed, so group headings show no count.
+// onOpen gets the finding and the ids of all rows in the order shown.
 export function findingsTable(items, { onOpen, group = false, partial = false, emptyText = "No findings match." } = {}) {
   if (!items.length) return h("div", { class: "table-wrap" }, h("p", { class: "state", text: emptyText }));
+  const ids = (group ? CATEGORIES.flatMap((c) => items.filter((f) => f.category === c)) : items).map((f) => f.id);
   const row = (f) => h("tr", { class: f.triage_status === "false_positive" ? "fp" : null },
     h("td", {}, severityBadge(f.severity)),
     h("td", { class: "wrap" }, onOpen
-      ? h("button", { class: "linklike", type: "button", onclick: () => onOpen(f), text: f.title })
+      ? h("button", { class: "linklike", type: "button", onclick: () => onOpen(f, ids), text: f.title })
       : h("a", { href: `#/findings/${f.id}`, text: f.title }),
       h("span", { class: "finding-id mono", text: f.rule_or_vulnerability_id })),
     h("td", { class: "wrap mono", text: f.affected_target }),
@@ -73,7 +76,7 @@ export function findingsTable(items, { onOpen, group = false, partial = false, e
 }
 
 // Finding detail body, used by both the drawer and the standalone page.
-export function findingDetail(id, onChanged) {
+export function findingDetail(id) {
   const box = h("div", {}, loading());
   const load = async () => {
     try {
@@ -81,40 +84,48 @@ export function findingDetail(id, onChanged) {
       mount(box, render(f));
     } catch (err) { mount(box, errorBox(err, load)); }
   };
+  onTriage(() => box.isConnected, ({ ids, undone }) => { if (undone && ids.includes(Number(id))) load(); });
 
   function render(f) {
     const kv = (k, v) => (v === null || v === undefined || v === "" ? [] : [h("dt", { text: k }), h("dd", {}, v)]);
-    const status = h("select", { id: "triage-status" }, ["open", "acknowledged", "false_positive"].map((v) =>
-      h("option", { value: v, selected: f.triage.status === v, text: statusLabel(v) })));
-    const note = h("textarea", { id: "triage-note", maxlength: 1000, value: f.triage.note ?? "" });
-    const msg = h("span", { class: "small", role: "status" });
-    const save = h("button", { class: "btn primary", type: "submit", text: "Save" });
-    const form = h("form", { class: "card", onsubmit: async (ev) => {
-      ev.preventDefault();
-      save.disabled = true; msg.textContent = "Saving…"; msg.className = "small muted";
+    let saved = { status: f.triage.status, note: f.triage.note ?? "" };
+    let saving = false;
+    const buttons = STATUSES.map((st) => h("button", { class: "btn", type: "button", text: statusLabel(st), onclick: () => save(st, statusError) }));
+    const press = (status) => buttons.forEach((b, i) => b.setAttribute("aria-pressed", String(STATUSES[i] === status)));
+    const statusError = h("div", { role: "alert" }), noteError = h("div", { role: "alert" });
+    const note = h("textarea", { id: "triage-note", maxlength: 1000, value: saved.note, "aria-describedby": "note-hint" });
+    press(saved.status);
+
+    // The pressed button changes at once. If saving fails it goes back and the reason is shown next to the control.
+    async function save(status, error) {
+      const text = note.value.trim();
+      const noteChanged = text !== saved.note;
+      if (saving || (status === saved.status && !noteChanged)) return;
+      saving = true;
+      mount(statusError); mount(noteError); press(status);
       try {
-        await api.put(`/findings/${id}/triage`, { status: status.value, note: note.value });
-        msg.textContent = "Saved."; msg.className = "small pass";
-        onChanged?.();
-      } catch (err) { msg.textContent = err.message; msg.className = "small fail"; }
-      save.disabled = false;
-    } },
-      h("h3", { text: "Triage" }),
-      h("div", { class: "field" }, h("label", { for: "triage-status", text: "Status" }), status),
-      h("div", { class: "field" }, h("label", { for: "triage-note" }, "Note ", h("span", { class: "hint", text: "(plain text, up to 1000 characters)" })), note),
-      h("div", { class: "row" }, save, msg),
-      h("p", { class: "small muted", text: "Triage applies to this finding in every scan of the same target. False positives are hidden by default and excluded from the risk score." }));
+        await mark(f.scan_id, [f.id], status, noteChanged ? text : undefined);
+        saved = { status, note: text };
+      } catch (err) {
+        press(saved.status);
+        mount(error, h("div", { class: "banner error", text: `Not saved. ${err.message}` }));
+      }
+      saving = false;
+    }
 
     const location = f.file_path ? f.file_path + (f.line_start ? `:${f.line_start}${f.line_end && f.line_end !== f.line_start ? "–" + f.line_end : ""}` : "") : null;
 
     return [
-      h("div", { class: "row" }, severityBadge(f.severity), statusBadge(f.triage.status),
-        h("span", { class: "badge st-neutral", text: CATEGORY_LABEL[f.category] ?? f.category })),
-      h("h2", { class: "section", text: f.title }),
+      h("div", { class: "row statuses", role: "group", "aria-label": "Status" }, buttons), statusError,
+      h("p", { class: "small muted", text: "Applies to this finding in every scan of this folder. False alarms are hidden and do not count towards the risk score." }),
+      h("div", { class: "row" }, severityBadge(f.severity), h("span", { class: "badge st-neutral", text: CATEGORY_LABEL[f.category] ?? f.category })),
+      h("h2", { class: "detail-title", text: f.title }),
+      h("p", { class: "sub mono", text: location ?? f.affected_target }),
+      h("div", { class: "remediation" }, h("h3", { text: "Remediation" }), h("div", { class: "pre", text: f.remediation })),
       f.category === "secret"
         ? h("div", { class: "banner info", text: "Value redacted — DevGuard never stores or displays matched secrets." }) : null,
-      h("div", { class: "remediation" }, h("h3", { text: "Remediation" }), h("div", { class: "pre", text: f.remediation })),
-      h("dl", { class: "kv" },
+      f.description ? h("div", { class: "section" }, h("h3", { text: "Description" }), h("div", { class: "pre", text: f.description })) : null,
+      h("details", { class: "section" }, h("summary", { text: "Technical details" }), h("dl", { class: "kv" },
         kv("ID", h("span", { class: "mono", text: f.rule_or_vulnerability_id })),
         kv("Affected target", h("span", { class: "mono", text: f.affected_target })),
         kv("File", location && h("span", { class: "mono", text: location })),
@@ -131,9 +142,10 @@ export function findingDetail(id, onChanged) {
         kv("Reference", f.reference_url ? safeLink(f.reference_url) : null),
         kv("Fingerprint", copyBox(f.fingerprint, f.fingerprint.slice(0, 16) + "…")),
         kv("First seen", fmtTime(f.first_seen)),
-        kv("Seen in scans", h("span", {}, f.seen_in_scans.flatMap((sid, i) => [i ? ", " : "", h("a", { href: `#/scans/${sid}`, text: `#${sid}` })])))),
-      f.description ? h("div", { class: "section" }, h("h3", { text: "Description" }), h("div", { class: "pre", text: f.description })) : null,
-      h("div", { class: "section" }, form),
+        kv("Seen in scans", h("span", {}, f.seen_in_scans.flatMap((sid, i) => [i ? ", " : "", h("a", { href: `#/scans/${sid}`, text: `#${sid}` })]))))),
+      h("form", { class: "section", onsubmit: (ev) => { ev.preventDefault(); save(saved.status, noteError); } },
+        h("div", { class: "field" }, h("label", { for: "triage-note" }, "Note ", h("span", { class: "hint", id: "note-hint", text: "Do not paste secret values here." })), note),
+        noteError, h("button", { class: "btn", type: "submit", text: "Save note" })),
     ];
   }
   load();
@@ -142,7 +154,8 @@ export function findingDetail(id, onChanged) {
 
 let activeDrawerClose = null;
 
-export function openFindingDrawer(id, onChanged) {
+// ids: the findings in the order they are listed behind the drawer, for Previous and Next.
+export function openFindingDrawer(id, ids = [id]) {
   activeDrawerClose?.();
   const previous = document.activeElement;
   const outside = [...document.querySelectorAll("body > header, body > main, body > footer")];
@@ -160,10 +173,25 @@ export function openFindingDrawer(id, onChanged) {
   const onKey = (ev) => { if (ev.key === "Escape") close(); };
   const backdrop = h("div", { class: "drawer-backdrop", onclick: close });
   const closeBtn = h("button", { class: "btn small", type: "button", onclick: close, text: "Close" });
-  const drawer = h("aside", { class: "drawer", role: "dialog", "aria-modal": "true", "aria-label": "Finding detail" },
-    h("div", { class: "drawer-head" }, h("a", { class: "small", href: `#/findings/${id}`, onclick: close, text: "Open as page" }), closeBtn),
-    findingDetail(id, onChanged));
-  document.body.append(backdrop, drawer);
+  const asPage = h("a", { class: "small", onclick: close, text: "Open as page" });
+  let at = ids.indexOf(id);
+  const step = (text, by) => h("button", { class: "btn small", type: "button", text, onclick: () => { at += by; show(); } });
+  const back = step("Previous", -1), next = step("Next", 1);
+  const body = h("div", {});
+  const show = () => {
+    const other = document.activeElement === back ? next : document.activeElement === next ? back : null;
+    back.disabled = at <= 0;
+    next.disabled = at >= ids.length - 1;
+    if (other && (other === back ? next : back).disabled) other.focus();   // a disabled button would lose the focus
+    asPage.setAttribute("href", `#/findings/${ids[at]}`);
+    mount(body, findingDetail(ids[at]));
+    drawer.scrollTop = 0;
+  };
+  // Not aria-modal: the page behind is inert, but the Undo message must stay reachable.
+  const drawer = h("aside", { class: "drawer", role: "dialog", "aria-label": "Finding detail" },
+    h("div", { class: "drawer-head" }, h("div", { class: "row" }, ids.length > 1 ? [back, next] : null), h("div", { class: "row" }, asPage, closeBtn)), body);
+  show();
+  document.getElementById("toast").before(backdrop, drawer);
   document.addEventListener("keydown", onKey);
   window.addEventListener("hashchange", close, { once: true });
   closeBtn.focus();

@@ -21,7 +21,7 @@ DEFAULT_CONFIG = Path(__file__).with_name("gitleaks.toml")
 ALLOWED_KEYS = ("RuleID", "Description", "File", "StartLine", "EndLine")
 REMEDIATION = (
     "Remove the value from the file, rotate the credential at its provider, and load it from an "
-    "environment variable or secret manager. If this is a test value, mark the finding as false positive."
+    "environment variable or secret manager. If this is a test value, mark the finding as a false alarm."
 )
 
 

@@ -1,17 +1,18 @@
 // Filterable findings panel embedded in the scan detail page. Filter state lives in the URL hash.
 import { api, qs } from "../api.js";
-import { CATEGORIES, CATEGORY_LABEL, SEVERITIES, errorBox, h, loading, mount, statusBadge } from "../dom.js";
+import { CATEGORIES, CATEGORY_LABEL, SEVERITIES, errorBox, h, loading, mount, statusBadge, statusLabel } from "../dom.js";
 import { setQuery } from "../router.js";
 import { findingsTable, openFindingDrawer } from "./components.js";
+import { STATUSES, onTriage } from "./triage.js";
 
 const PAGE = 100;
 const MAX_LIMIT = 2000;  // the API's upper bound for one request
 
-export function findingsPanel(scan, query, onTriageChanged) {
+export function findingsPanel(scan, query) {
   const state = {
     category: CATEGORIES.includes(query.get("category")) ? query.get("category") : "",
     severity: (query.get("severity") || "").split(",").filter((x) => SEVERITIES.includes(x)),
-    triage: ["open", "acknowledged", "false_positive"].includes(query.get("triage")) ? query.get("triage") : "",
+    triage: STATUSES.includes(query.get("triage")) ? query.get("triage") : "",
     fp: query.get("fp") === "1",
     q: query.get("q") || "",
     group: query.get("group") === "1",
@@ -59,7 +60,7 @@ export function findingsPanel(scan, query, onTriageChanged) {
       h("p", { class: "small muted", role: "status", text: total ? `Showing ${items.length} of ${total}` : "Showing 0 findings" }),
       findingsTable(items, {
         group: state.group, partial: items.length < total,
-        onOpen: (f) => openFindingDrawer(f.id, () => { onTriageChanged?.(); refresh({ keepRows: true }); }),
+        onOpen: (f, ids) => openFindingDrawer(f.id, ids),
         emptyText: unknown ? "This scanner did not complete, so results for this category are unknown — not clean."
           : "No findings match the current filters.",
       }),
@@ -93,14 +94,15 @@ export function findingsPanel(scan, query, onTriageChanged) {
       state.severity = ev.target.checked ? [...state.severity, sv] : state.severity.filter((x) => x !== sv); refresh();
     } }), sv.charAt(0).toUpperCase() + sv.slice(1))));
   const triage = h("select", { "aria-label": "Status", onchange: (ev) => { state.triage = ev.target.value; refresh(); } },
-    [["", "Any status"], ["open", "Open"], ["acknowledged", "Acknowledged"], ["false_positive", "False positive"]]
+    [["", "Any status"], ...STATUSES.map((st) => [st, statusLabel(st)])]
       .map(([v, t]) => h("option", { value: v, selected: state.triage === v, text: t })));
   const box = (key) => h("input", { type: "checkbox", checked: state[key], onchange: (ev) => { state[key] = ev.target.checked; refresh(); } });
   const groupBox = box("group");
-  const filters = h("div", { class: "filters" }, search, sevBoxes, triage, h("label", {}, box("fp"), "Show false positives"),
+  const filters = h("div", { class: "filters" }, search, sevBoxes, triage, h("label", {}, box("fp"), "Show false alarms"),
     h("label", {}, groupBox, "Group by category"), clear);
 
   refresh();
+  onTriage(() => body.isConnected, () => refresh({ keepRows: true }));
   return h("section", { "aria-label": "Findings" },
     tabs, filters, body);
 }

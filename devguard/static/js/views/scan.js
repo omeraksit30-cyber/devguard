@@ -1,10 +1,11 @@
 import { api, qs } from "../api.js";
 import { severityBar } from "../charts.js";
-import { CATEGORY_LABEL, SCANNER_LABEL, baseName, fmtDuration, fmtTime, h, mount, riskLevelLabel, riskText, statusBadge, table } from "../dom.js";
+import { CATEGORY_LABEL, SCANNER_LABEL, baseName, fmtDuration, fmtTime, h, mount, riskLevelLabel, riskText, statusBadge, statusLabel, table } from "../dom.js";
 import { navigate, parseHash, setQuery } from "../router.js";
 import { categoryCards, findingDetail, notChecked, riskCard } from "./components.js";
 import { findingsPanel } from "./findings.js";
 import { fixList } from "./fixlist.js";
+import { onTriage } from "./triage.js";
 
 const VIEWS = ["fix", "all", "details"];
 const busy = (s) => s.status === "queued" || s.status === "running";
@@ -40,7 +41,8 @@ export function headline(scan, actions) {
 export function origin(actions) {
   const packages = actions.items.filter((a) => a.category === "dependency").length;
   const files = new Set(actions.items.filter((a) => a.category !== "dependency").map((a) => a.file_path)).size;
-  const marked = [actions.acknowledged ? `${actions.acknowledged} marked as known` : "", actions.false_alarms ? `${actions.false_alarms} marked as false ${actions.false_alarms === 1 ? "alarm" : "alarms"}` : ""].filter(Boolean);
+  const marked = [[actions.acknowledged, "acknowledged"], [actions.false_alarms, "false_positive"]]
+    .filter(([n]) => n).map(([n, st]) => `${n} marked as “${statusLabel(st)}”`);
   return [
     actions.open_findings ? `${count(actions.open_findings, "finding")} ${actions.open_findings === 1 ? "comes" : "come"} from ${listed([packages ? count(packages, "package") : "", files ? count(files, "file") : ""].filter(Boolean))}.` : "",
     marked.length ? `Not listed: ${listed(marked)}.` : "",
@@ -83,20 +85,30 @@ export async function scanDetail(root, ctx) {
   const opened = new Set();
   const top = h("div", {}), error = h("div", { role: "alert" }), result = h("div", {}), tabs = h("div", {}), panel = h("div", { class: "section" });
 
+  let request = 0;
+  // Resolves to false when a newer request was started meanwhile: an old answer never replaces a new one.
   async function load() {
-    scan = await api.get(`/scans/${id}`);
-    if (busy(scan)) return;
-    const usable = scan.previous_scan_id && scan.status !== "failed";
-    [actions, diff] = await Promise.all([api.get(`/scans/${id}/actions`),
-      usable ? api.get("/compare" + qs({ base: scan.previous_scan_id, head: id })).catch(() => null) : null]);
+    const mine = ++request;
+    const s = await api.get(`/scans/${id}`);
+    const usable = s.previous_scan_id && s.status !== "failed";
+    const more = busy(s) ? [null, null] : await Promise.all([api.get(`/scans/${id}/actions`),
+      usable ? api.get("/compare" + qs({ base: s.previous_scan_id, head: id })).catch(() => null) : null]);
+    if (mine !== request) return false;
+    [scan, [actions, diff]] = [s, more];
+    return true;
   }
 
-  const refresh = async () => {
-    try { await load(); } catch { return; }
-    if (!ctx.alive()) return;
+  onTriage(ctx.alive, async () => {
+    try {
+      if (!(await load()) || !ctx.alive() || busy(scan)) return;     // poll() draws a running scan
+    } catch (err) {
+      if (ctx.alive()) mount(error, h("div", { class: "banner error", text: `Saved, but this page could not be updated. ${err.message}` }));
+      return;
+    }
+    mount(error);
     renderResult();
     if (view !== "all") renderPanel();     // the findings table refreshes itself
-  };
+  });
 
   function renderTop() {
     const again = h("button", { class: "btn primary", type: "button", text: "Scan again", onclick: async () => {
@@ -143,8 +155,8 @@ export async function scanDetail(root, ctx) {
   }
 
   function renderPanel() {
-    if (view === "fix") mount(panel, fixList(scan, actions, opened, refresh));
-    else if (view === "all") mount(panel, findingsPanel(scan, parseHash().query, refresh));
+    if (view === "fix") mount(panel, fixList(scan, actions, opened));
+    else if (view === "all") mount(panel, findingsPanel(scan, parseHash().query));
     else mount(panel, progressPanel(scan),
       h("div", { class: "grid grid-3 section" }, riskCard(scan.summary), categoryCards(scan.summary)),
       h("div", { class: "card section" }, h("h3", { text: "Severity distribution" }), severityBar(scan.summary.by_severity)));

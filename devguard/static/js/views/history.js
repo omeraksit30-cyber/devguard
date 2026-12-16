@@ -3,6 +3,7 @@ import { trendChart } from "../charts.js";
 import { baseName, empty, h, mount, table } from "../dom.js";
 import { navigate } from "../router.js";
 import { SCAN_HEADERS, scanRow } from "./components.js";
+import { onTriage } from "./triage.js";
 
 export async function history(root, ctx) {
   const target = ctx.query.get("target") || "";
@@ -41,4 +42,5 @@ export async function history(root, ctx) {
     data.items.length ? table([h("th", { scope: "col" }, h("span", { class: "small", text: "Pick 2" })), ...SCAN_HEADERS], rows)
       : h("div", { class: "card" }, empty("No scans found", target ? "No scans exist for this target." : "Start a scan to build history.",
         h("a", { class: "btn", href: "#/scans/new", text: "New scan" }))));
+  onTriage(ctx.alive, ctx.reload);
 }

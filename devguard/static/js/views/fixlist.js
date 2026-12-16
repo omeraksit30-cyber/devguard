@@ -2,6 +2,7 @@
 import { api, qs } from "../api.js";
 import { copyBox, errorBox, h, loading, mount, severityBadge } from "../dom.js";
 import { openFindingDrawer } from "./components.js";
+import { mark } from "./triage.js";
 
 const count = (n, one, many = one + "s") => `${n} ${n === 1 ? one : many}`;
 
@@ -33,7 +34,8 @@ export function describeFix(a) {
 }
 
 // opened: keys of the expanded fixes, kept by the caller so that a refresh does not close them.
-export function fixList(scan, actions, opened, onTriageChanged) {
+export function fixList(scan, actions, opened) {
+  const all = actions.items.flatMap((a) => a.finding_ids);
   let open = null;   // the open findings by id, loaded once when the first fix is expanded
   const load = () => (open ??= (async () => {
     const byId = new Map();
@@ -52,7 +54,7 @@ export function fixList(scan, actions, opened, onTriageChanged) {
         const byId = await load();
         mount(box, h("ul", { class: "fix-findings" }, a.finding_ids.map((id) => byId.get(id)).filter(Boolean).map((f) => h("li", {},
           severityBadge(f.severity),
-          h("span", {}, h("button", { class: "linklike", type: "button", text: f.title, onclick: () => openFindingDrawer(f.id, onTriageChanged) }),
+          h("span", {}, h("button", { class: "linklike", type: "button", text: f.title, onclick: () => openFindingDrawer(f.id, all) }),
             h("span", { class: "finding-id mono", text: `${f.rule_or_vulnerability_id} · ${f.affected_target}` }))))));
       } catch (err) { open = null; mount(box, errorBox(err, show)); }
     };
@@ -65,6 +67,22 @@ export function fixList(scan, actions, opened, onTriageChanged) {
     return details;
   }
 
+  // For files only: sample values and settings are often fine on purpose, a known vulnerability is not.
+  function falseAlarms(a) {
+    const n = a.finding_ids.length;
+    const text = n === 1 ? "Mark as false alarm" : `Mark ${n === 2 ? "both" : `all ${n}`} as false alarms`;
+    const error = h("span", { class: "small fail", role: "alert" });
+    const button = h("button", { class: "btn small", type: "button", text, "aria-label": `${text}: ${a.file_path}`, onclick: async () => {
+      button.disabled = true;
+      mount(error);
+      try { await mark(scan.id, a.finding_ids, "false_positive"); } catch (err) {
+        button.disabled = false;
+        mount(error, `Not saved. ${err.message}`);
+      }
+    } });
+    return h("div", { class: "row" }, button, error);
+  }
+
   if (!actions.items.length) {
     return h("p", { class: "state", text: scan.status === "failed" ? "The scan failed, so there is no fix list."
       : scan.summary.risk.incomplete ? "Nothing to fix in the parts that were checked. The rest is unknown." : "Nothing to fix in what was checked." });
@@ -74,7 +92,8 @@ export function fixList(scan, actions, opened, onTriageChanged) {
       const { title, notes } = describeFix(a);
       return h("li", { class: "fix" }, h("div", {}, severityBadge(a.severity)),
         h("div", { class: "fix-body" }, h("h3", { text: title }), a.command ? copyBox(a.command) : null,
-          notes.map((n) => h("p", { class: "sub small", text: n })), findingsOf(a)),
+          notes.map((n) => h("p", { class: "sub small", text: n })),
+          a.category === "dependency" ? null : falseAlarms(a), findingsOf(a)),
         h("div", { class: "small muted fix-count", text: count(a.finding_count, "finding") }));
     })),
     h("p", { class: "section", text: "After fixing, scan again to confirm." }));
