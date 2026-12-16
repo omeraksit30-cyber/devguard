@@ -21,7 +21,7 @@ export const scanRow = (s) => h("tr", {},
   h("td", { class: "num" }, s.incomplete ? h("span", { class: "badge st-warn", text: "Incomplete" })
     : (s.status === "completed" ? String(s.findings_total) : "—")),
   h("td", { class: "num", text: riskText(s.risk_score, isIncomplete(s)) }));
-export const SCAN_HEADERS = ["Scan", "Time", "Target", "Label", "Status", "Duration", "Findings", "Risk"];
+export const SCAN_HEADERS = ["Scan", "Time", "Target", "Label", "Status", { num: "Duration" }, { num: "Findings" }, { num: "Risk" }];
 
 export async function dashboard(root) {
   const [tools, scans] = await Promise.all([api.get("/system/tools"), api.get("/scans" + qs({ limit: 50 }))]);

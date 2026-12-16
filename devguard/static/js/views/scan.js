@@ -8,7 +8,7 @@ import { findingsPanel } from "./findings.js";
 const busy = (s) => s.status === "queued" || s.status === "running";
 
 function progressPanel(scan) {
-  return table(["Scanner", "Status", "Version", "Duration", "Result"], scan.scanner_runs.map((r) => h("tr", {},
+  return table(["Scanner", "Status", "Version", { num: "Duration" }, "Result"], scan.scanner_runs.map((r) => h("tr", {},
     h("td", { text: SCANNER_LABEL[r.scanner] ?? r.scanner }),
     h("td", {}, statusBadge(r.status)),
     h("td", { class: "mono", text: r.tool_version ?? "—" }),

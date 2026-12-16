@@ -776,3 +776,23 @@ def test_browser_desktop_layout_fixes():
         assert cdp.eval("getComputedStyle(document.querySelector('footer')).position") == "static"
         assert cdp.eval("document.querySelector('footer').getBoundingClientRect().top >="
                         " document.querySelector('main').getBoundingClientRect().bottom - 1")
+
+
+@pytest.mark.integration
+def test_browser_cards_hold_their_labels_and_number_headers_align():
+    """The 'Incomplete — …' label stuck out of the risk card; headings of number columns were left-aligned."""
+    from devguard import db
+
+    def seed(conn):
+        sid = seed_scan(conn, "/srv/app", findings=1)
+        db.update_scanner_run(conn, sid, "gitleaks", status="not_installed", findings_count=None, error_message="not found")
+        db.update_scan(conn, sid, status="partial")
+
+    with open_app(seed) as (cdp, base):
+        go(cdp, base, "/scans/1", f"{APP_TEXT}.includes('Incomplete — 1 scanner(s) did not run')")
+        assert cdp.eval("[...document.querySelectorAll('.card')].filter(c => c.scrollWidth > c.clientWidth).length") == 0
+        assert cdp.eval("[...document.querySelectorAll('.card .badge')].every(b =>"
+                        " b.getBoundingClientRect().right <= b.closest('.card').getBoundingClientRect().right)")
+        go(cdp, base, "/history", "document.querySelectorAll('tbody td.num').length > 0")
+        assert cdp.eval("[...document.querySelectorAll('tbody tr:first-child td.num')].every(td =>"
+                        " getComputedStyle(td.closest('table').tHead.rows[0].cells[td.cellIndex]).textAlign === 'right')")

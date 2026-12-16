@@ -62,10 +62,14 @@ export function incompleteBadge(risk) {
   return risk?.incomplete ? h("span", { class: "badge st-warn", text: `Incomplete — ${risk.scanners_not_run} scanner(s) did not run` }) : null;
 }
 
+// headers: plain text, {num: text} for a right-aligned number column, or a ready-made <th>.
+const headerCell = (x) => (typeof x === "string" ? h("th", { scope: "col", text: x })
+  : x instanceof Node ? x : h("th", { scope: "col", class: "num", text: x.num }));
+
 export function table(headers, rows, caption) {
   return h("div", { class: "table-wrap" }, h("table", {},
     caption ? h("caption", { class: "small muted", text: caption }) : null,
-    h("thead", {}, h("tr", {}, headers.map((x) => typeof x === "string" ? h("th", { scope: "col", text: x }) : x))),
+    h("thead", {}, h("tr", {}, headers.map(headerCell))),
     h("tbody", {}, rows)));
 }
 
