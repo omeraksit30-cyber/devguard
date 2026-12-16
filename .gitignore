@@ -3,5 +3,7 @@ __pycache__/
 *.pyc
 .pytest_cache/
 /data/
+# Raw usability-test data stays on this computer; only docs/validation/RESULTS.md is published.
+docs/validation/data/
 node_modules/
 .DS_Store

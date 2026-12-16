@@ -595,7 +595,7 @@ def test_browser_incomplete_scans_never_read_as_clean_or_improved():
             # Compare, head failed: the API refuses the comparison, so no risk figures are shown at all.
             cdp.call("Page.navigate", url="about:blank")
             cdp.call("Page.navigate", url=f"{base}/#/compare?base=1&head=4")
-            cdp.wait_for("document.getElementById('app').textContent.includes('only completed or partial scans can be compared')")
+            cdp.wait_for("document.getElementById('app')?.textContent?.includes('only completed or partial scans can be compared')")
             assert cdp.eval(f"!({risk_card})")
         finally:
             chrome.kill()

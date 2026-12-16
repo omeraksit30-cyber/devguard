@@ -8,20 +8,25 @@ python scripts/study_setup.py --apply-fix P03
 from __future__ import annotations
 
 import argparse
+import errno
+import json
 import os
 import re
 import shutil
+import socket
 import subprocess
 import sys
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parent.parent
 FIXTURES = REPO / "fixtures"
-PORTS = {"v1": 8001, "v2": 8002}
+PORTS = {"v1": 8101, "v2": 8102}
+# The prepared scan must be incomplete for exactly one reason: Gitleaks is missing.
+EXPECTED_RUNS = {"trivy-dependency": "success", "gitleaks": "not_installed", "trivy-config": "success"}
 
 # Runs inside --app-dir, so the incomplete scan is made by the version under test.
 SEED = """
-import sys
+import json, sys
 from pathlib import Path
 from devguard import db
 from devguard.config import load_settings
@@ -33,8 +38,45 @@ scan_id = db.create_scan(conn, sys.argv[2], "nightly check")
 orchestrator = Orchestrator(s)
 orchestrator.run_scan(scan_id)
 orchestrator.shutdown()
-print(db.get_scan(conn, scan_id)["status"])
+print(json.dumps({r["scanner"]: [r["status"], r["error_message"]] for r in db.get_scanner_runs(conn, scan_id)}))
 """
+
+
+def port_in_use(port: int) -> bool:
+    """Only looks: connects and tries to bind, never touches the program that owns the port."""
+    for family, host in ((socket.AF_INET, "127.0.0.1"), (socket.AF_INET6, "::1")):
+        try:
+            with socket.socket(family) as s:
+                s.settimeout(1)
+                if s.connect_ex((host, port)) == 0:
+                    return True
+        except OSError:
+            continue     # this address family is not available here
+    with socket.socket() as s:
+        if os.name == "posix":     # like the server itself, so a port that was just released counts as free
+            s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        try:
+            s.bind(("127.0.0.1", port))
+        except OSError as exc:
+            return exc.errno == errno.EADDRINUSE
+    return False
+
+
+def setup_problems(done: subprocess.CompletedProcess) -> list[str]:
+    """Why the prepared scan is not the one the study needs; empty when it is."""
+    lines = done.stdout.strip().splitlines()
+    try:
+        runs = json.loads(lines[-1]) if done.returncode == 0 and lines else None
+    except ValueError:
+        runs = None
+    if not isinstance(runs, dict):
+        return [f"the scan did not run: {done.stderr.strip()[-800:] or 'no output'}"]
+    problems = []
+    for scanner, expected in EXPECTED_RUNS.items():
+        status, message = runs.get(scanner, ["missing", None])
+        if status != expected:
+            problems.append(f"{scanner}: {status}, expected {expected}" + (f". {message.strip()[-600:]}" if message else ""))
+    return problems
 
 
 def config(root: Path, port: int, gitleaks: str) -> str:
@@ -50,6 +92,24 @@ def create(study: Path, version: str, participant: str, app_dir: Path) -> int:
     if not (app_dir / "devguard" / "app.py").is_file():
         print(f"{app_dir} does not contain DevGuard.", file=sys.stderr)
         return 1
+    port = PORTS[version]
+    if port_in_use(port):
+        print(f"Port {port} is already in use by another program, so {version} cannot start there. Nothing was created "
+              f"and that program was not touched.\nIf it is an earlier DevGuard session, stop it with Ctrl+C in its "
+              f"terminal. To see what uses the port: lsof -nP -iTCP:{port} -sTCP:LISTEN", file=sys.stderr)
+        return 1
+    ready = False
+    try:
+        ready = prepare(root, port, version, participant, app_dir)
+    finally:
+        if not ready:     # also after Ctrl+C: a half-made environment must not be used in a session
+            shutil.rmtree(root, ignore_errors=True)
+            print(f"{root} could not be removed completely; delete it by hand." if root.exists()
+                  else f"{root} was removed. Fix the cause and run the same command again.", file=sys.stderr)
+    return 0 if ready else 1
+
+
+def prepare(root: Path, port: int, version: str, participant: str, app_dir: Path) -> bool:
     (root / "prepared").mkdir(parents=True)
     (root / "work").mkdir()
     shutil.copytree(FIXTURES / "vulnerable-app", root / "work" / "shop-api")
@@ -57,22 +117,22 @@ def create(study: Path, version: str, participant: str, app_dir: Path) -> int:
 
     # A real scan without Gitleaks: the result is genuinely incomplete, not invented.
     seed_config = root / "seed.toml"
-    seed_config.write_text(config(root, PORTS[version], "gitleaks-not-installed"), encoding="utf-8")
+    seed_config.write_text(config(root, port, "gitleaks-not-installed"), encoding="utf-8")
     done = subprocess.run([sys.executable, "-c", SEED, str(seed_config), str((root / "prepared" / "payments").resolve())],
                           cwd=app_dir, capture_output=True, text=True, env={**os.environ, "PYTHONPATH": str(app_dir)})
     seed_config.unlink()
-    status = done.stdout.strip().splitlines()[-1] if done.stdout.strip() else "error"
-    if status != "partial":
-        print(f"The prepared scan ended as '{status}', expected 'partial'.\n{done.stderr[-800:]}", file=sys.stderr)
-        return 1
+    problems = setup_problems(done)
+    if problems:
+        print("Not ready. The prepared scan is not usable:", *(f"- {p}" for p in problems), sep="\n", file=sys.stderr)
+        return False
 
     cfg = root / "devguard.toml"
-    cfg.write_text(config(root, PORTS[version], "gitleaks"), encoding="utf-8")
+    cfg.write_text(config(root, port, "gitleaks"), encoding="utf-8")
     print(f"Ready: {participant} ({version})")
     print(f"Project for task T1: {root / 'work' / 'shop-api'}")
     print(f"Start: cd '{app_dir}' && DEVGUARD_CONFIG='{cfg}' '{sys.executable}' -m devguard")
-    print(f"Open:  http://127.0.0.1:{PORTS[version]}")
-    return 0
+    print(f"Open:  http://127.0.0.1:{port}")
+    return True
 
 
 def apply_fix(study: Path, participant: str) -> int:
