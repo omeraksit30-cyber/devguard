@@ -1,8 +1,20 @@
 import { api } from "../api.js";
 import {
-  CATEGORIES, CATEGORY_LABEL, SCANNER_LABEL, errorBox, fmtTime, h, incompleteBadge, loading, mount,
+  CATEGORIES, CATEGORY_LABEL, SCANNER_LABEL, baseName, copyButton, errorBox, fmtDuration, fmtTime, h, incompleteBadge, isIncomplete, loading, mount,
   riskLevelLabel, riskText, safeLink, severityBadge, statusBadge, statusLabel, table,
 } from "../dom.js";
+
+export const SCAN_HEADERS = ["Scan", "Time", "Target", "Label", "Status", { num: "Duration" }, { num: "Findings" }, { num: "Risk" }];
+export const scanRow = (s) => h("tr", {},
+  h("td", {}, h("a", { href: `#/scans/${s.id}`, text: `#${s.id}` })),
+  h("td", { class: "small", text: fmtTime(s.started_at ?? s.created_at) }),
+  h("td", { class: "wrap", title: s.target_path, text: baseName(s.target_path) }),
+  h("td", { class: "wrap", text: s.label ?? "—" }),
+  h("td", {}, statusBadge(s.status)),
+  h("td", { class: "num", text: fmtDuration(s.elapsed_ms) }),
+  h("td", { class: "num" }, s.incomplete ? h("span", { class: "badge st-warn", text: "Incomplete" })
+    : (s.status === "completed" ? String(s.findings_total) : "—")),
+  h("td", { class: "num", text: riskText(s.risk_score, isIncomplete(s)) }));
 
 export function riskCard(summary) {
   const r = summary.risk;
@@ -95,9 +107,6 @@ export function findingDetail(id, onChanged) {
       h("p", { class: "small muted", text: "Triage applies to this finding in every scan of the same target. False positives are hidden by default and excluded from the risk score." }));
 
     const fp = h("span", { class: "mono", title: f.fingerprint, text: f.fingerprint.slice(0, 16) + "…" });
-    const copy = h("button", { class: "btn small", type: "button", text: "Copy", onclick: async () => {
-      try { await navigator.clipboard.writeText(f.fingerprint); copy.textContent = "Copied"; } catch { copy.textContent = "Copy failed"; }
-    } });
     const location = f.file_path ? f.file_path + (f.line_start ? `:${f.line_start}${f.line_end && f.line_end !== f.line_start ? "–" + f.line_end : ""}` : "") : null;
 
     return [
@@ -121,7 +130,7 @@ export function findingDetail(id, onChanged) {
         kv("Scanner", `${SCANNER_LABEL[f.scanner] ?? f.scanner}${f.scanner_version ? " " + f.scanner_version : ""}`),
         kv("Occurrences", f.occurrences > 1 ? String(f.occurrences) : null),
         kv("Reference", f.reference_url ? safeLink(f.reference_url) : null),
-        kv("Fingerprint", h("span", { class: "row" }, fp, copy)),
+        kv("Fingerprint", h("span", { class: "row" }, fp, copyButton(f.fingerprint))),
         kv("First seen", fmtTime(f.first_seen)),
         kv("Seen in scans", h("span", {}, f.seen_in_scans.flatMap((sid, i) => [i ? ", " : "", h("a", { href: `#/scans/${sid}`, text: `#${sid}` })])))),
       f.description ? h("div", { class: "section" }, h("h3", { text: "Description" }), h("div", { class: "pre", text: f.description })) : null,

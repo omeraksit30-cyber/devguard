@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 Category = Literal["dependency", "secret", "config"]
 Severity = Literal["critical", "high", "medium", "low", "informational"]
@@ -68,6 +68,21 @@ class ScanCreate(BaseModel):
 
     target_path: str = Field(min_length=1, max_length=4096)
     label: str | None = Field(default=None, max_length=200)
+
+
+class ProjectCreate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    path: str = Field(min_length=1, max_length=4096)
+    name: str | None = Field(default=None, max_length=100)
+    authorized: bool = Field(strict=True)
+
+    @field_validator("authorized")
+    @classmethod
+    def _confirmed(cls, value: bool) -> bool:
+        if not value:
+            raise ValueError("the user must confirm that they may scan this folder")
+        return value
 
 
 class TriageUpdate(BaseModel):

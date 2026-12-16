@@ -19,7 +19,8 @@ router = APIRouter(prefix="/api/scans")
 def create_scan(body: ScanCreate, request: Request, conn: sqlite3.Connection = Depends(get_conn)):
     settings = request.app.state.settings
     try:
-        target = validate_target(body.target_path, settings.allowed_roots)
+        target = validate_target(body.target_path, settings.allowed_roots,
+                                 [p["path"] for p in db.list_projects(conn)])
     except PathNotAllowed as exc:
         raise ApiError(400, "path_not_allowed", str(exc)) from None
     label = (body.label or "").strip() or None

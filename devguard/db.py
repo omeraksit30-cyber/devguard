@@ -89,6 +89,13 @@ CREATE TABLE IF NOT EXISTS evaluation_runs (
   fixed_scan_id      INTEGER REFERENCES scans(id) ON DELETE SET NULL,
   results_json TEXT
 );
+
+CREATE TABLE IF NOT EXISTS projects (
+  id            INTEGER PRIMARY KEY AUTOINCREMENT,
+  path          TEXT NOT NULL UNIQUE,
+  name          TEXT NOT NULL,
+  authorized_at TEXT NOT NULL
+);
 """
 
 FINDING_COLUMNS = (
@@ -133,12 +140,19 @@ def transaction(conn: sqlite3.Connection) -> Iterator[sqlite3.Connection]:
         conn.execute("COMMIT")
 
 
+def _add_column(conn: sqlite3.Connection, table: str, column: str, kind: str) -> None:
+    """Upgrade a database made by an earlier version; existing rows get NULL."""
+    if column not in {r["name"] for r in conn.execute(f"PRAGMA table_info({table})")}:
+        conn.execute(f"ALTER TABLE {table} ADD COLUMN {column} {kind}")
+
+
 def init_db(path: Path) -> None:
     """Create the schema and mark scans interrupted by a previous shutdown as failed."""
     conn = connect(path)
     try:
         conn.executescript(SCHEMA)
         with transaction(conn):
+            _add_column(conn, "findings", "direct_parent", "TEXT")
             now = utcnow()
             stale = [r["id"] for r in conn.execute(
                 "SELECT id FROM scans WHERE status IN ('queued', 'running')")]
@@ -211,6 +225,29 @@ def latest_scan_id_for_target(conn: sqlite3.Connection, target_path: str) -> int
     r = conn.execute("SELECT id FROM scans WHERE target_path=? AND status NOT IN ('queued', 'running') "
                      "ORDER BY id DESC LIMIT 1", (target_path,)).fetchone()
     return r["id"] if r else None
+
+
+def latest_scans(conn: sqlite3.Connection) -> dict[str, dict[str, Any]]:
+    """Newest scan of every target, whatever its status."""
+    return {r["target_path"]: dict(r) for r in conn.execute(
+        "SELECT * FROM scans WHERE id IN (SELECT MAX(id) FROM scans GROUP BY target_path)")}
+
+
+# ---------------------------------------------------------------- projects
+
+def list_projects(conn: sqlite3.Connection) -> list[dict[str, Any]]:
+    return [dict(r) for r in conn.execute("SELECT * FROM projects ORDER BY id")]
+
+
+def add_project(conn: sqlite3.Connection, path: str, name: str) -> bool:
+    """False when the path is already in the list."""
+    cur = conn.execute("INSERT INTO projects (path, name, authorized_at) VALUES (?, ?, ?) "
+                       "ON CONFLICT(path) DO NOTHING", (path, name, utcnow()))
+    return cur.rowcount > 0
+
+
+def delete_project(conn: sqlite3.Connection, project_id: int) -> bool:
+    return conn.execute("DELETE FROM projects WHERE id=?", (project_id,)).rowcount > 0
 
 
 # ---------------------------------------------------------------- scanner runs

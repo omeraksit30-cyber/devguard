@@ -7,12 +7,15 @@ import { findingsPanel } from "./findings.js";
 
 const busy = (s) => s.status === "queued" || s.status === "running";
 
+// Time since a start; nothing is estimated, so there is no percentage.
+const since = (iso) => (iso ? `${Math.max(0, Math.floor((Date.now() - new Date(iso)) / 1000))} s` : "—");
+
 function progressPanel(scan) {
   return table(["Scanner", "Status", "Version", { num: "Duration" }, "Result"], scan.scanner_runs.map((r) => h("tr", {},
     h("td", { text: SCANNER_LABEL[r.scanner] ?? r.scanner }),
     h("td", {}, statusBadge(r.status)),
     h("td", { class: "mono", text: r.tool_version ?? "—" }),
-    h("td", { class: "num", text: fmtDuration(r.elapsed_ms) }),
+    h("td", { class: "num", text: r.status === "running" ? since(r.started_at) : fmtDuration(r.elapsed_ms) }),
     h("td", { class: "wrap" }, r.status === "success" ? `${r.findings_count} finding(s)`
       : (r.skip_reason || r.error_message || (r.status === "pending" || r.status === "running" ? "…" : "Result unknown"))))));
 }
@@ -50,7 +53,7 @@ export async function scanDetail(root, ctx) {
         h("div", {}, h("div", { class: "row" }, h("h1", { text: `Scan #${scan.id} — ${baseName(scan.target_path)}` }), statusBadge(scan.status)),
           h("p", { class: "sub mono", text: scan.target_path }),
           h("p", { class: "sub small", text: [scan.label ? `Label: ${scan.label}` : null, `Started ${fmtTime(scan.started_at ?? scan.created_at)}`,
-            `Duration ${fmtDuration(scan.elapsed_ms)}`].filter(Boolean).join(" · ") })),
+            `Duration ${scan.status === "running" ? since(scan.started_at) : fmtDuration(scan.elapsed_ms)}`].filter(Boolean).join(" · ") })),
         h("div", { class: "row" }, exports, busy(scan) ? null : others, del)),
       incompleteBanner(scan),
       h("section", {}, h("h2", { text: busy(scan) ? "Progress" : "Scanners" }), progressPanel(scan)));

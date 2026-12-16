@@ -1,43 +1,58 @@
 import { api } from "../api.js";
-import { baseName, h, mount } from "../dom.js";
+import { h, mount } from "../dom.js";
 import { navigate } from "../router.js";
 
-export async function newScan(root) {
-  const cfg = await api.get("/system/config");
-  const dirs = cfg.allowed_roots.flatMap((r) => r.directories);
-  const path = h("input", { type: "text", id: "target", required: true, autocomplete: "off", spellcheck: "false" });
-  const picker = h("select", { id: "picker", onchange: (ev) => { if (ev.target.value) path.value = ev.target.value; } },
-    h("option", { value: "", text: dirs.length ? "Choose a directory…" : "No directories found under the allowed roots" }),
-    dirs.map((d) => h("option", { value: d, text: `${baseName(d)} — ${d}` })));
+export async function newScan(root, ctx) {
+  const projects = (await api.get("/projects")).items.filter((p) => p.can_scan);
+  const option = (p) => h("option", { value: p.path, text: `${p.name} — ${p.display_path}` });
+  const samples = projects.filter((p) => p.source === "sample");
+  const own = projects.filter((p) => p.source !== "sample");
+  const picker = h("select", { id: "picker" },
+    h("option", { value: "", text: projects.length ? "Choose a project…" : "No projects yet" }), own.map(option),
+    samples.length ? h("optgroup", { label: "Sample projects" }, samples.map(option)) : null);
+  const path = h("input", { type: "text", id: "target", autocomplete: "off", spellcheck: "false", placeholder: "/path/to/your/project",
+    "aria-describedby": "target-hint", value: ctx.query.get("path") ?? "" });
   const label = h("input", { type: "text", id: "label", maxlength: 200, placeholder: "e.g. before upgrade" });
-  const confirm = h("input", { type: "checkbox", id: "confirm", required: true });
+  const confirm = h("input", { type: "checkbox", id: "confirm" });
+  const consent = h("div", { class: "field" }, h("label", { class: "check", for: "confirm" }, confirm, "I am allowed to scan this folder."));
   const error = h("div", { role: "alert" });
-  const submit = h("button", { class: "btn primary", type: "submit", text: "Start scan" });
+  const submit = h("button", { class: "btn primary", type: "submit", text: "Scan" });
+
+  // Either a project from the list or a new path. Permission is asked only for a new path.
+  const sync = () => {
+    const known = picker.value !== "";
+    path.required = confirm.required = !known;
+    consent.hidden = known;
+  };
+  picker.addEventListener("change", () => { if (picker.value) path.value = ""; sync(); });
+  path.addEventListener("input", () => { if (path.value.trim()) picker.value = ""; sync(); });
 
   const form = h("form", { class: "card", onsubmit: async (ev) => {
     ev.preventDefault();
-    if (!confirm.checked) return;
+    if (!picker.value && !confirm.checked) return;
     submit.disabled = true; submit.textContent = "Starting…"; mount(error);
     try {
-      const scan = await api.post("/scans", { target_path: path.value.trim(), label: label.value.trim() || null });
+      // Adding a folder that is already in the list is harmless: the server returns the known project.
+      const target = picker.value || (await api.post("/projects", { path: path.value, authorized: true })).path;
+      const scan = await api.post("/scans", { target_path: target, label: label.value.trim() || null });
       navigate(`/scans/${scan.id}`);
     } catch (err) {
       mount(error, h("div", { class: "banner error", text: err.message }));
-      submit.disabled = false; submit.textContent = "Start scan";
+      submit.disabled = false; submit.textContent = "Scan";
     }
   } },
     error,
-    h("div", { class: "field" }, h("label", { for: "picker", text: "Target directory" }), picker),
-    h("div", { class: "field" }, h("label", { for: "target" }, "Path ", h("span", { class: "hint", text: "(pick above or type a path inside an allowed root)" })), path),
+    h("div", { class: "field" }, h("label", { for: "picker", text: "Project" }), picker),
+    h("div", { class: "field" }, h("label", { for: "target", text: "Or paste the path of a new project folder" }), path,
+      h("p", { class: "hint", id: "target-hint", text: "On macOS, select the folder in Finder and press Option + Command + C to copy its path." })),
+    consent,
     h("div", { class: "field" }, h("label", { for: "label" }, "Label ", h("span", { class: "hint", text: "(optional)" })), label),
-    h("div", { class: "field" }, h("label", { class: "check", for: "confirm" }, confirm, "I confirm I am authorized to scan this directory.")),
     h("div", { class: "row" }, submit, h("a", { class: "btn", href: "#/", text: "Cancel" })));
 
+  sync();
   mount(root,
     h("div", { class: "page-head" }, h("div", {}, h("h1", { text: "New scan" }),
-      h("p", { class: "sub", text: "Runs dependency, secret and configuration scanners on a local directory." }))),
-    form,
-    h("div", { class: "card section" }, h("h3", { text: "Allowed roots" }),
-      h("p", { class: "small muted", text: "Only directories under these roots can be scanned. Change them in devguard.toml." }),
-      h("ul", {}, cfg.allowed_roots.map((r) => h("li", { class: "mono", text: r.path + (r.exists ? "" : " (missing)") })))));
+      h("p", { class: "sub", text: "Checks dependencies, secrets and configuration files. Everything runs on this computer." }))),
+    form);
+  if (ctx.query.has("add") || ctx.query.has("path")) path.focus();
 }

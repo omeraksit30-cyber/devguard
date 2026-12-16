@@ -265,28 +265,28 @@ def test_browser_real_mouse_downloads_and_docs():
             cdp.call("Log.enable")
             cdp.call("Browser.setDownloadBehavior", behavior="allow", downloadPath=str(download_dir))
 
-            # 1. Dashboard & New scan form via real mouse clicks
-            cdp.wait_for("document.querySelector('h1')?.textContent === 'Dashboard'")
-            assert cdp.eval("document.title") == "Dashboard — DevGuard"
+            # 1. Projects & New scan form via real mouse clicks
+            cdp.wait_for("document.querySelector('h1')?.textContent === 'Projects'")
+            assert cdp.eval("document.title") == "Projects — DevGuard"
             cdp.real_click('nav a[data-nav="new"]')
             cdp.wait_for("document.querySelector('h1')?.textContent === 'New scan'")
 
             # Unchecked #confirm blocks form submission on real click
-            cdp.real_click('button[type="submit"]', "Start scan")
+            cdp.real_type("#target", "/etc")
+            cdp.real_click('button[type="submit"]', "Scan")
             time.sleep(0.1)
             assert cdp.eval("location.hash") == "#/scans/new"
             assert cdp.eval("!document.querySelector('#confirm').checkValidity()")
 
-            # Check #confirm with real mouse click and test disallowed path
+            # Check #confirm with real mouse click and test a refused folder
             cdp.real_click("#confirm")
             assert cdp.eval("document.querySelector('#confirm').checked") is True
-            cdp.real_type("#target", "/etc")
-            cdp.real_click('button[type="submit"]', "Start scan")
-            cdp.wait_for("document.querySelector('.banner.error')?.textContent?.includes('allowed roots')")
+            cdp.real_click('button[type="submit"]', "Scan")
+            cdp.wait_for("document.querySelector('.banner.error')?.textContent?.includes('too broad')")
 
             # 2. Navigate to Scan #1 and verify real file downloads to disk (JSON, Markdown, HTML)
-            cdp.real_click('nav a[data-nav="dashboard"]')
-            cdp.wait_for("document.querySelector('h1')?.textContent === 'Dashboard'")
+            cdp.real_click('nav a[data-nav="history"]')
+            cdp.wait_for("document.querySelector('h1')?.textContent === 'History'")
             cdp.real_click('a[href="#/scans/1"]')
             cdp.wait_for("document.querySelector('h1')?.textContent?.startsWith('Scan #1')")
             cdp.wait_for("document.querySelectorAll('tbody tr').length >= 49")
@@ -370,9 +370,11 @@ def test_browser_real_mouse_downloads_and_docs():
             assert eval_md.exists() and eval_md.stat().st_size > 100
             assert all(sec not in eval_md.read_text() for sec in SECRETS)
 
-            # 6. Locally vendored /docs page renders all 16 operations without external CDN
+            # 6. Locally vendored /docs page renders every API operation without external CDN
+            with urllib.request.urlopen(f"http://127.0.0.1:{port}/openapi.json") as resp:
+                operations = sum(len(methods) for methods in json.loads(resp.read())["paths"].values())
             cdp.call("Page.navigate", url=f"http://127.0.0.1:{port}/docs")
-            cdp.wait_for("document.querySelectorAll('.opblock').length === 16")
+            cdp.wait_for(f"document.querySelectorAll('.opblock').length === {operations}")
 
             # 7. Downloaded self-contained HTML report opens cleanly via file://
             html_file = download_dir / "devguard-scan-1.html"
@@ -393,7 +395,7 @@ def test_browser_real_mouse_downloads_and_docs():
                     console_errors.append(ev)
                 elif method == "Log.entryAdded" and ev["params"]["entry"].get("level") == "error":
                     entry = ev["params"]["entry"]
-                    if entry.get("source") == "network" and entry.get("url", "").endswith("/api/scans") and "400" in entry.get("text", ""):
+                    if entry.get("source") == "network" and entry.get("url", "").endswith("/api/projects") and "400" in entry.get("text", ""):
                         continue
                     console_errors.append(entry)
             assert not bad_urls, f"External requests detected: {bad_urls}"
@@ -405,7 +407,8 @@ def test_browser_real_mouse_downloads_and_docs():
             thread.join(timeout=5)
 
 
-NARROW_ROUTES = ("/", "/scans/new", "/history", "/compare", "/evaluation", "/scans/1")
+NARROW_ROUTES = ("/", "/scans/new", "/history", "/history?target=/home/someone/projects/a-deliberately-long-directory-name"
+                 "/services/payments-api/vulnerable-app", "/compare", "/evaluation", "/scans/1")
 
 
 @pytest.mark.integration
@@ -560,17 +563,26 @@ def test_browser_incomplete_scans_never_read_as_clean_or_improved():
                 cdp.call("Page.navigate", url=f"{base}/#{route}")
                 cdp.wait_for(f"!!({risk_card})")
 
-            # Dashboard: the latest scan failed, so there is no score — not "0".
-            open_route("/")
-            cdp.wait_for("document.querySelectorAll('svg.chart circle').length > 0")
+            # Projects: the latest scan failed, so the result is unknown.
+            cdp.call("Page.navigate", url=f"{base}/#/")
+            cdp.wait_for("(document.getElementById('app')?.textContent ?? '').includes('Scan failed, result unknown')")
+            assert not cdp.eval("document.getElementById('app').textContent.includes('No known problems')")
+            assert cdp.eval("document.getElementById('app').textContent.includes('Secrets were not checked: Gitleaks is not installed')")
+
+            # The failed scan has no score — not "0".
+            open_route("/scans/4")
             assert cdp.eval(f"({risk_card}).querySelector('.stat').textContent") == "—"
             card_text = cdp.eval(f"({risk_card}).textContent")
             assert "Level: Unknown" in card_text and "Incomplete — 3 scanner(s) did not run" in card_text
             assert "No score available" in card_text
+
+            # History of one target: the failed scan is not plotted; the partial one is hollow.
+            cdp.call("Page.navigate", url="about:blank")
+            cdp.call("Page.navigate", url=f"{base}/#/history?target=/srv/app")
+            cdp.wait_for("document.querySelectorAll('svg.chart circle').length > 0")
             rows = cdp.eval("[...document.querySelectorAll('tbody tr')].filter(r => r.textContent.includes('#'))"
-                            ".map(r => [r.cells[0].textContent, r.cells[r.cells.length - 1].textContent])")
+                            ".map(r => [r.cells[1].textContent, r.cells[r.cells.length - 1].textContent])")
             assert ["#4", "—"] in rows and ["#3", "5"] in rows and ["#1", "20"] in rows
-            # Trend: the failed scan is not plotted; the partial one is hollow.
             assert cdp.eval("document.querySelectorAll('svg.chart circle').length") == 3
             assert cdp.eval("document.querySelectorAll('svg.chart circle.hollow').length") == 1
             assert cdp.eval("document.getElementById('app').textContent.includes("
@@ -608,7 +620,7 @@ def test_browser_incomplete_scans_never_read_as_clean_or_improved():
 # ------------------------------------------------------------------ redesign (stage A1)
 
 @contextmanager
-def open_app(seed, width=1280, height=900, mobile=False):
+def open_app(seed, width=1280, height=900, mobile=False, **overrides):
     """A DevGuard server on a seeded temporary database and a headless Chrome page: yields (cdp, base URL)."""
     chrome_bin = find_chrome()
     if not chrome_bin:
@@ -618,7 +630,7 @@ def open_app(seed, width=1280, height=900, mobile=False):
     with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
         tmp_path = Path(tmp)
         port, cdp_port = free_port(), free_port()
-        settings = dataclasses.replace(load_settings(ROOT / "devguard.toml"), port=port, database=tmp_path / "ui.db")
+        settings = dataclasses.replace(load_settings(ROOT / "devguard.toml"), port=port, database=tmp_path / "ui.db", **overrides)
         server = uvicorn.Server(uvicorn.Config(create_app(settings), host="127.0.0.1", port=port, log_level="warning"))
         thread = threading.Thread(target=server.run, daemon=True)
         thread.start()
@@ -796,3 +808,45 @@ def test_browser_cards_hold_their_labels_and_number_headers_align():
         go(cdp, base, "/history", "document.querySelectorAll('tbody td.num').length > 0")
         assert cdp.eval("[...document.querySelectorAll('tbody tr:first-child td.num')].every(td =>"
                         " getComputedStyle(td.closest('table').tHead.rows[0].cells[td.cellIndex]).textAlign === 'right')")
+
+
+@pytest.mark.integration
+def test_browser_add_scan_and_remove_a_project(tmp_path):
+    """A folder outside the allowed roots: added, scanned and removed from the interface alone."""
+    folder = tmp_path / "shop api"
+    folder.mkdir()
+    (folder / "package-lock.json").write_text("{}")
+    none = {"trivy": "trivy-not-installed", "gitleaks": "gitleaks-not-installed"}     # quick, and shows the warning
+    with open_app(lambda conn: None, **none) as (cdp, base):
+        go(cdp, base, "/")
+        assert cdp.eval("document.querySelector('h1').textContent") == "Projects"
+        cdp.wait_for(f"{APP_TEXT}.includes('Your code is not uploaded')")
+        assert cdp.eval(f"{APP_TEXT}.includes('Gitleaks is not installed')")
+        # One primary button: the page's own, not the one in the menu as well.
+        colour = "getComputedStyle(document.querySelector('{}')).backgroundColor"
+        assert cdp.eval(colour.format("main .btn.primary")) != cdp.eval(colour.format("nav a.nav-new"))
+
+        cdp.real_click("main .btn.primary", "Add your project")
+        cdp.wait_for("document.activeElement?.id === 'target'")
+        cdp.real_type("#target", f'  "{folder}" ')
+        cdp.real_click("#confirm")
+        cdp.real_click('button[type="submit"]', "Scan")
+        cdp.wait_for("document.querySelector('h1')?.textContent?.startsWith('Scan #1')")
+
+        go(cdp, base, "/", f"{APP_TEXT}.includes('Scan failed, result unknown')")
+        assert cdp.eval("document.querySelector('.projects h3').textContent") == "shop api"
+        assert not cdp.eval(f"{APP_TEXT}.includes('Add your project')")
+
+        go(cdp, base, "/scans/new")      # a known project is not asked for permission again
+        cdp.eval("""(() => { const s = document.getElementById('picker'); s.selectedIndex = 1;
+                     s.dispatchEvent(new Event('change', { bubbles: true })); })()""")
+        assert cdp.eval("document.getElementById('confirm').getClientRects().length") == 0
+        cdp.real_click('button[type="submit"]', "Scan")
+        cdp.wait_for("document.querySelector('h1')?.textContent?.startsWith('Scan #2')")
+
+        go(cdp, base, "/", f"{APP_TEXT}.includes('Scan failed, result unknown')")
+        cdp.eval("window.confirm = () => true")
+        cdp.real_click("button.linklike", "Remove")
+        cdp.wait_for(f"{APP_TEXT}.includes('Past projects (1)')")
+        go(cdp, base, "/scans/2")        # its scans are kept
+        assert cdp.eval("document.querySelector('h1').textContent").startswith("Scan #2")

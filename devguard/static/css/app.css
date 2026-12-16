@@ -24,6 +24,7 @@
   --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
 }
 * { box-sizing: border-box; }
+[hidden] { display: none !important; }
 html { font-size: var(--fs-body); }
 body { margin: 0; min-height: 100vh; display: flex; flex-direction: column; background: var(--bg); color: var(--text); line-height: 1.5;
   font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; }
@@ -47,7 +48,8 @@ p { margin: 0 0 10px; }
 .topbar nav a[aria-current="page"] { background: var(--surface-2); font-weight: 600; }
 .topbar nav a.nav-side { margin-left: auto; color: var(--muted); font-weight: 400; }
 .topbar nav a.nav-new { background: var(--primary); color: var(--primary-text); font-weight: 600; }
-.topbar nav a.nav-new[aria-current="page"] { background: var(--surface-2); color: var(--text); }
+/* One primary button per screen: "New scan" steps back when the page has its own. */
+body:has(main .btn.primary) .topbar nav a.nav-new, .topbar nav a.nav-new[aria-current="page"] { background: var(--surface-2); color: var(--text); }
 .theme { display: flex; align-items: center; gap: 8px; color: var(--muted); font-size: var(--fs-small); font-weight: 400; }
 .theme select { font-size: var(--fs-small); padding: 5px 8px; }
 
@@ -110,6 +112,20 @@ label { font-weight: 600; }
 .st-busy::before { animation: pulse 1s ease-in-out infinite; }
 @keyframes pulse { 50% { opacity: .25; } }
 @media (prefers-reduced-motion: reduce) { .st-busy::before { animation: none; } }
+
+.projects { list-style: none; margin: 0; padding: 0; border-top: 1px solid var(--border); }
+.project { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr) auto; gap: 8px 24px; align-items: start; padding: 14px 0; border-bottom: 1px solid var(--border); }
+.project p, .project h3 { margin: 0; overflow-wrap: anywhere; }
+.project h3 { font-size: var(--fs-h2); }
+.project-title { font-weight: 600; }
+.project-title.warn { color: var(--warn); }
+.project-actions { justify-content: flex-end; }
+summary { cursor: pointer; font-weight: 600; }
+summary + .projects { margin-top: 10px; }
+.first-run { padding: 8px 0 16px; }
+.command code { padding: 5px 8px; border: 1px solid var(--warn-border); border-radius: var(--radius-control); }
+.banner p { margin-bottom: 6px; }
+.trend { margin-bottom: 24px; } .trend .chart { max-width: 720px; }
 
 .banner { border: 1px solid var(--warn-border); background: var(--warn-bg); color: var(--warn); border-radius: var(--radius);
   padding: 12px 16px; margin-bottom: 16px; font-weight: 600; }
@@ -179,4 +195,4 @@ td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
 .notcomp { background: var(--surface-2); border: 1px dashed var(--border); color: var(--muted); border-radius: var(--radius-control); padding: 10px 12px; }
 @media (max-width: 720px) { .topbar { height: auto; padding: 10px 16px; flex-direction: column; align-items: flex-start; gap: 6px; position: static; }
   .topbar nav { flex: none; } .topbar nav a.nav-side { margin-left: 0; }
-  main { padding: 16px; } .kv { grid-template-columns: 1fr; gap: 2px 0; } .kv dd { margin-bottom: 8px; } }
+  main { padding: 16px; } .project { grid-template-columns: minmax(0, 1fr); } .project-actions { justify-content: flex-start; } .kv { grid-template-columns: 1fr; gap: 2px 0; } .kv dd { margin-bottom: 8px; } }

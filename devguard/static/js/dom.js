@@ -26,6 +26,7 @@ export const SEVERITIES = ["critical", "high", "medium", "low", "informational"]
 export const CATEGORIES = ["dependency", "secret", "config"];
 export const CATEGORY_LABEL = { dependency: "Dependencies", secret: "Secrets", config: "Configurations" };
 export const SCANNER_LABEL = { "trivy-dependency": "Trivy (dependencies)", gitleaks: "Gitleaks (secrets)", "trivy-config": "Trivy (configuration)" };
+export const TOOL_LABEL = { trivy: "Trivy", gitleaks: "Gitleaks", "trivy-dependency": "Trivy", "trivy-config": "Trivy" };
 const cap = (x) => x.charAt(0).toUpperCase() + x.slice(1);
 
 const STATUS = {
@@ -49,6 +50,11 @@ export function fmtTime(iso) {
   const d = new Date(iso);
   return Number.isNaN(d.getTime()) ? "—" : d.toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
 }
+// "today 14:20", otherwise the full date.
+export function fmtWhen(iso) {
+  const d = new Date(iso);
+  return d.toDateString() === new Date().toDateString() ? `today ${d.toLocaleTimeString(undefined, { timeStyle: "short" })}` : fmtTime(iso);
+}
 export const fmtDuration = (ms) => (ms === null || ms === undefined ? "—" : ms < 1000 ? `${ms} ms` : `${(ms / 1000).toFixed(1)} s`);
 export const baseName = (p) => (p || "").split(/[\\/]/).filter(Boolean).pop() || p;  // "/" or Windows "\\"
 
@@ -57,6 +63,13 @@ export const empty = (title, text, action) => h("div", { class: "state" }, h("st
 export const errorBox = (err, retry) => h("div", { class: "state error", role: "alert" },
   h("strong", { text: "Something went wrong" }), err?.message ?? String(err),
   retry ? h("p", {}, h("button", { class: "btn", onclick: retry, text: "Try again" })) : null);
+
+export function copyButton(text) {
+  const button = h("button", { class: "btn small", type: "button", text: "Copy", onclick: async () => {
+    try { await navigator.clipboard.writeText(text); button.textContent = "Copied"; } catch { button.textContent = "Copy failed"; }
+  } });
+  return button;
+}
 
 export function incompleteBadge(risk) {
   return risk?.incomplete ? h("span", { class: "badge st-warn", text: `Incomplete — ${risk.scanners_not_run} scanner(s) did not run` }) : null;

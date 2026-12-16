@@ -5,6 +5,7 @@ import os
 from fastapi import APIRouter, Request
 
 from .. import runner
+from ..paths import root_folders
 
 router = APIRouter(prefix="/api")
 WINGET_ID = {"trivy": "AquaSecurity.Trivy", "gitleaks": "Gitleaks.Gitleaks"}
@@ -37,13 +38,5 @@ def config(request: Request):
     s = request.app.state.settings
     roots = []
     for root in s.allowed_roots:
-        children, exists = [], False
-        try:
-            exists = root.is_dir()
-            if exists:
-                children = sorted(str(p) for p in root.iterdir()
-                                  if p.is_dir() and not p.is_symlink() and not p.name.startswith("."))
-        except OSError:
-            children = []  # unreadable root: list nothing rather than fail the whole page
-        roots.append({"path": str(root), "exists": exists, "directories": children})
+        roots.append({"path": str(root), "exists": os.path.isdir(root), "directories": root_folders(root)})
     return {"allowed_roots": roots, "timeout_seconds": s.timeout_seconds}
