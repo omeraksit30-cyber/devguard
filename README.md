@@ -1,6 +1,6 @@
 # DevGuard
 
-DevGuard is a local, modular DevSecOps prototype. It scans a project directory from three angles, merges the results into one dashboard, and shows what changed between scans. It does not implement its own vulnerability engine: it runs existing open-source scanners and normalises their output.
+DevGuard is a local, modular DevSecOps prototype. It scans a project directory from three angles, turns the results into a short list of fixes, and shows what changed between scans. It does not implement its own vulnerability engine: it runs existing open-source scanners and normalises their output.
 
 | Category | Scanner | What it checks |
 |----------|---------|----------------|
@@ -30,11 +30,11 @@ browser (127.0.0.1) ──► FastAPI routes ──► orchestrator ──► ad
 | Component | Responsibility |
 |-----------|----------------|
 | `routes/`, `app.py` | HTTP API, request checks (Host, Origin, JSON-only writes), security headers, static UI |
-| `paths.py` | Accepts only existing directories inside `allowed_roots` |
+| `paths.py` | Accepts only existing directories inside an added project or `allowed_roots`; refuses disks, the home folder and system folders |
 | `orchestrator.py` | One scan at a time; runs the three adapters in parallel; derives the scan status |
 | `runner.py` | Starts a scanner without a shell, in a private temp directory, with a timeout and process-tree kill |
 | `adapters/` | Build the command line and parse the JSON report of one scanner each |
-| `engine/` | Severity mapping, stable fingerprints, de-duplication, risk score, scan comparison |
+| `engine/` | Severity mapping, stable fingerprints, de-duplication, grouping into fixes, risk score, scan comparison |
 | `db.py` | SQLite schema and all queries (parameterised) |
 | `export.py`, `evaluation.py` | JSON / Markdown / HTML reports; fixture-based acceptance run |
 | `static/` | UI in plain HTML, CSS and ES modules; charts are inline SVG |
@@ -43,7 +43,7 @@ Stack: Python 3.12, FastAPI, Uvicorn, Pydantic 2, SQLite (standard library), pyt
 
 ### What happens during a scan
 
-1. `POST /api/scans` validates the target against `allowed_roots` and queues the scan.
+1. `POST /api/scans` checks that the target is inside an added project or an allowed root and queues the scan.
 2. Each adapter first checks whether it has anything to scan (no `package-lock.json` → `skipped`) and whether its tool is installed (`not_installed`).
 3. The tool runs with a time limit; its report is written to a private temp directory and size-checked before parsing.
 4. The adapter keeps only the fields DevGuard needs. For Gitleaks that is the rule ID, description, file and line numbers — never the match.
@@ -82,14 +82,16 @@ On its first run Trivy downloads its vulnerability database. This needs internet
 
 ## Using it
 
-1. Open <http://127.0.0.1:8000> and choose **New scan**.
-2. Pick a directory under an allowed root (by default `./fixtures`), confirm you are authorised to scan it, and start.
-3. Review findings on the scan page: filter by category, severity and triage state, open a finding for remediation advice, and mark false positives.
-4. Use **Compare** to see new, resolved and persistent findings between two scans.
-5. Export a scan as JSON, Markdown or a self-contained HTML file.
-6. **Evaluation** scans the bundled fixtures and checks the four acceptance criteria; the evidence can be exported as Markdown.
+1. Open <http://127.0.0.1:8000>. The start page, **Projects**, lists your projects with the most serious first. To try DevGuard without a project of your own, scan a sample project.
+2. Choose **Add project**, paste the full path of the project folder and confirm that you may scan it. No configuration file or restart is needed.
+3. Read the result. One sentence says how many fixes there are and where to start. If a scanner did not run, the sentence says first what was not checked.
+4. Work through the **Fix list**. Findings with the same solution are one entry. Package updates come with a command to copy; DevGuard never runs it or changes your files.
+5. Mark what does not need fixing as **Known, fix later** or **False alarm**. Secrets and settings of one file can be marked as false alarms in one click. Every change can be undone for six seconds.
+6. Choose **Scan again**. The line "Since scan #…" shows what is resolved, new and still there; **Compare** shows the details for any two scans.
+7. **All findings** has the complete list with filters. **Export** saves a scan as JSON, Markdown or a self-contained HTML file.
+8. **Evaluation** scans the bundled fixtures and checks the four technical acceptance criteria; the evidence can be exported as Markdown.
 
-To scan your own projects, add their parent directory to `allowed_roots` in `devguard.toml` and restart.
+**Remove** takes a project off the list and withdraws the permission to scan it. Its past scans are kept, and nothing in the folder is deleted.
 
 ## Configuration — `devguard.toml`
 
@@ -97,7 +99,7 @@ To scan your own projects, add their parent directory to `allowed_roots` in `dev
 |-----|---------|---------|
 | `server.host` / `server.port` | `127.0.0.1` / `8000` | DevGuard refuses to start on any host other than `127.0.0.1` or `localhost` |
 | `storage.database` | `data/devguard.db` | SQLite file |
-| `scan.allowed_roots` | `["./fixtures"]` | Only directories under these roots can be scanned |
+| `scan.allowed_roots` | `["./fixtures"]` | Directories under these roots can be scanned without adding them as projects |
 | `scan.timeout_seconds` | `300` | Per-scanner time limit |
 | `scan.max_report_bytes` | `52428800` | Larger scanner reports mark the run as failed |
 | `tools.trivy` / `tools.gitleaks` | `trivy` / `gitleaks` | Binary name on `PATH` or an absolute path |
@@ -109,8 +111,9 @@ Set `DEVGUARD_CONFIG=/path/to/file.toml` to use a different configuration file.
 - **A missing or failed scan is never shown as clean.** If a scanner did not run, its category shows a status (`Not installed`, `Timed out`, `Failed`, `Skipped`) instead of a number, and the API returns `count: null`.
 - **Missing data is never counted as resolved.** A category is compared only when its scanner succeeded in both scans.
 - **Secret values are never stored or shown.** Gitleaks runs with `--redact`, and the parser reads only the rule ID, rule description, file path and line numbers.
-- **The risk score is a heuristic**, not a CVSS score: critical 10, high 5, medium 2, low 1, informational 0, summed over all findings except those triaged as false positive. Levels: 0 none, 1–9 low, 10–29 moderate, 30–59 high, 60+ severe. An incomplete scan is never labelled "none".
-- **A triage change re-scores the latest finished scan of that target.** Older scans keep the score they finished with, so the trend chart is a record of what was known at the time.
+- **The best possible result is "No known problems in what was checked".** DevGuard never calls a project safe.
+- **The risk score is a heuristic**, not a CVSS score: critical 10, high 5, medium 2, low 1, informational 0, summed over all findings except those marked as false alarm. "Known, fix later" still counts. Levels: 0 none, 1–9 low, 10–29 moderate, 30–59 high, 60+ severe. An incomplete scan is never labelled "none".
+- **Marking a finding re-scores the latest finished scan of that folder.** Older scans keep the score they finished with, so the trend chart is a record of what was known at the time.
 
 ## Security design
 
@@ -120,7 +123,8 @@ Set `DEVGUARD_CONFIG=/path/to/file.toml` to use a different configuration file.
 | Hostile web pages (CSRF, DNS rebinding) | `Host` allowlist, `Origin` check and JSON-only bodies on writes, cross-site fetch metadata refused, CORS disabled |
 | Script injection through scanner output | No `innerHTML`; strict Content-Security-Policy (`script-src 'self'`); exports are HTML-escaped and carry their own CSP |
 | Command injection | Scanners are started from an argument list, never through a shell |
-| Scanning arbitrary directories | Target must resolve (symlinks followed) to a directory inside `allowed_roots` |
+| Scanning arbitrary directories | Target must resolve (symlinks followed) to a directory inside `allowed_roots` or a project that the user added and confirmed; disks, the home folder and system or settings folders are refused |
+| Commands built from scanned data | A command is offered only for package names that cannot carry shell syntax, is built by the server, and is never executed |
 | Secret leakage | `--redact`, an allowlist of parsed keys, Gitleaks stderr discarded; a test greps the database, API payloads, exports and logs for the fixture secrets |
 | A scanned project weakening the scan | Scanners run from a private directory; Gitleaks is forced onto its built-in rules and ignores the project's `.gitleaks.toml`, `.gitleaksignore` and `gitleaks:allow` comments |
 | Third-party front-end code | None loaded from the network; Swagger UI for `/docs` is vendored |
@@ -142,9 +146,11 @@ How the project is tested:
 - **Regression tests** for the nine findings of the November 2026 audit are in `tests/test_audit_regressions.py`.
 - **CI** (`.github/workflows/tests.yml`) runs the unit suite and the real-scanner tests on macOS and Windows for every push.
 
-Results, coverage and reproduction commands are in [docs/audit/](docs/audit/); start with `final_readiness_summary.md`.
+Results, coverage and reproduction commands for version 0.1.0 are in [docs/audit/](docs/audit/); start with `final_readiness_summary.md`.
 
 ### Tested platforms
+
+The table describes version 0.1.0 and has not been updated for 0.2.0 yet.
 
 | Platform | Unit tests | Real scanners | UI in a browser |
 |----------|-----------|---------------|-----------------|
@@ -152,17 +158,29 @@ Results, coverage and reproduction commands are in [docs/audit/](docs/audit/); s
 | Windows | yes (CI) | yes (CI) | not tested |
 | Linux | yes (container smoke test) | not tested | not tested |
 
+## Validation
+
+Tests show that DevGuard works as specified. Whether it helps developers who are not security specialists is a separate question, answered with a small usability test:
+
+- [docs/validation/protocol.md](docs/validation/protocol.md): tasks, success criteria and targets, fixed before the first session
+- [docs/validation/VALIDATION_REPORT.md](docs/validation/VALIDATION_REPORT.md): method, results, limitations
+
+Status: the report is a draft. User results: No data yet.
+
+`scripts/study_setup.py` prepares an isolated copy for each participant, and `scripts/validation_report.py` computes the results from the session files. Those files stay on the moderator's computer and are ignored by Git.
+
 ## Project layout
 
 ```
 devguard/            application package
   adapters/          one file per scanner, all behind adapters/base.py
-  engine/            normalisation, fingerprints, risk score, comparison
+  engine/            normalisation, fingerprints, fixes, risk score, comparison
   routes/            HTTP API
   static/            UI (plain HTML/CSS/ES modules, no build step, no CDN)
 fixtures/            vulnerable-app and fixed-app test projects (all credentials are fake)
 tests/               pytest suite and recorded scanner output
-docs/                API.md, DATA_MODEL.md, DECISIONS.md, audit/ (audit and test reports)
+scripts/             preparation and analysis of the usability test
+docs/                API.md, DATA_MODEL.md, DECISIONS.md, audit/ (audit and test reports of 0.1.0), validation/ (usability test)
 ```
 
 Adding a scanner means writing one adapter that implements `ScannerAdapter` and adding one line to `default_adapters()` in `devguard/orchestrator.py`.

@@ -1,5 +1,7 @@
 # DevGuard — Final Readiness Summary
 
+> **This summary is for version 0.1.0.** Its results, counts and verdict do not apply to 0.2.0. Evidence for 0.2.0 is kept in [docs/validation/](../validation/).
+
 Date: 2026-11-17. Baseline: commit `1f7e1b2` on `main`. The UI-accuracy changes of this final phase (listed below) are committed together with this update. Local results below were produced on that tree before committing.
 
 ## Verdict

@@ -29,6 +29,17 @@ Every adapter converts scanner output to this shape. Storage and UI never see a 
 
 There is no field for a secret value, and adapters cannot add one: the model rejects unknown fields.
 
+## Fixes
+
+A fix is a group of open findings with the same solution. Fixes are computed from the stored findings on every request (`engine/actions.py`) and are not stored.
+
+| Category | Findings are grouped by |
+|----------|-------------------------|
+| `dependency` | Lockfile and direct dependency (`direct_parent`, else the package itself) |
+| `secret`, `config` | File |
+
+Findings marked `acknowledged` or `false_positive` are in no fix. The fields are listed in [API.md](API.md#fix-list).
+
 ## Severity
 
 | Raw value | Normalised |
@@ -90,7 +101,10 @@ Created at startup with `CREATE TABLE IF NOT EXISTS` (see `devguard/db.py`). `fo
 | `scans` | One row per scan | `target_path` (absolute, resolved), `label`, `status`, `created_at`, `started_at`, `finished_at`, `elapsed_ms`, `risk_score` |
 | `scanner_runs` | One row per scanner per scan, `UNIQUE (scan_id, scanner)` | `status`, `tool_version`, `exit_code`, `error_message` (≤ 2000 chars), `skip_reason`, `elapsed_ms`, `findings_count` (set only when `status = success`) |
 | `findings` | Finding contract above, `UNIQUE (scan_id, fingerprint)` | indexed on `(scan_id, category, severity)` and `fingerprint` |
+| `projects` | Folders the user added; a row is the permission to scan the folder | `path` (absolute, resolved, unique), `name`, `authorized_at` |
 | `triage` | Primary key `(target_path, fingerprint)` | `status` (`open` \| `acknowledged` \| `false_positive`), `note` (≤ 1000 chars), `updated_at` |
 | `evaluation_runs` | Fixture evaluation history | `status` (`running` \| `passed` \| `failed` \| `error`), `vulnerable_scan_id`, `fixed_scan_id`, `results_json` |
 
-`scanner_runs` and `findings` are deleted with their scan (`ON DELETE CASCADE`). Deleting a scan referenced by an evaluation run sets that reference to `NULL`.
+`scanner_runs` and `findings` are deleted with their scan (`ON DELETE CASCADE`). Deleting a scan referenced by an evaluation run sets that reference to `NULL`. Deleting a project deletes only its row in `projects`.
+
+A database made by version 0.1.0 is upgraded when DevGuard starts: the table `projects` and the column `findings.direct_parent` are added, and existing rows stay as they are. Old findings have no `direct_parent`, so an old scan can show more fixes than a new scan of the same folder.
