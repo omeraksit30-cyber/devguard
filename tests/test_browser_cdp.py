@@ -14,6 +14,7 @@ import tempfile
 import threading
 import time
 import urllib.request
+from contextlib import contextmanager
 from pathlib import Path
 
 import pytest
@@ -602,3 +603,117 @@ def test_browser_incomplete_scans_never_read_as_clean_or_improved():
             chrome.wait()
             server.should_exit = True
             thread.join(timeout=5)
+
+
+# ------------------------------------------------------------------ redesign (stage A1)
+
+@contextmanager
+def open_app(seed, width=1280, height=900, mobile=False):
+    """A DevGuard server on a seeded temporary database and a headless Chrome page: yields (cdp, base URL)."""
+    chrome_bin = find_chrome()
+    if not chrome_bin:
+        pytest.skip("Chrome is required")
+    from devguard import db
+
+    with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
+        tmp_path = Path(tmp)
+        port, cdp_port = free_port(), free_port()
+        settings = dataclasses.replace(load_settings(ROOT / "devguard.toml"), port=port, database=tmp_path / "ui.db")
+        server = uvicorn.Server(uvicorn.Config(create_app(settings), host="127.0.0.1", port=port, log_level="warning"))
+        thread = threading.Thread(target=server.run, daemon=True)
+        thread.start()
+        for _ in range(100):
+            try:
+                with urllib.request.urlopen(f"http://127.0.0.1:{port}/api/health", timeout=1):
+                    break
+            except Exception:
+                time.sleep(0.05)
+        conn = db.connect(settings.database)
+        try:
+            seed(conn)
+        finally:
+            conn.close()
+        chrome = subprocess.Popen(
+            [chrome_bin, "--headless=new", "--disable-gpu", "--no-first-run", "--no-default-browser-check",
+             f"--user-data-dir={tmp_path / 'chrome-profile'}", f"--remote-debugging-port={cdp_port}", "about:blank"],
+            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        try:
+            targets = None
+            for _ in range(100):
+                try:
+                    with urllib.request.urlopen(f"http://127.0.0.1:{cdp_port}/json/list", timeout=1) as resp:
+                        targets = [t for t in json.loads(resp.read()) if t.get("type") == "page"]
+                        if targets:
+                            break
+                except Exception:
+                    time.sleep(0.05)
+            assert targets, "No Chrome page target found"
+            cdp = CDPClient(targets[0]["webSocketDebuggerUrl"])
+            cdp.call("Page.enable")
+            cdp.call("Runtime.enable")
+            cdp.call("Emulation.setDeviceMetricsOverride", width=width, height=height, deviceScaleFactor=1, mobile=mobile)
+            yield cdp, f"http://127.0.0.1:{port}"
+        finally:
+            chrome.kill()
+            chrome.wait()
+            server.should_exit = True
+            thread.join(timeout=5)
+
+
+def go(cdp, base, route, ready="!!document.querySelector('#app h1')"):
+    cdp.call("Page.navigate", url="about:blank")
+    cdp.call("Page.navigate", url=f"{base}/#{route}")
+    cdp.wait_for(ready)
+
+
+def seed_scan(conn, target, findings=0, title="Finding", rule="CVE-2026-{:05d}"):
+    """A completed scan with `findings` dependency findings."""
+    from devguard import db
+
+    sid = db.create_scan(conn, target, None)
+    db.insert_findings(conn, [dict(
+        scan_id=sid, scanner="trivy-dependency", category="dependency", rule_or_vulnerability_id=rule.format(i),
+        title=f"{title} {i}", severity="medium", original_severity="MEDIUM", affected_target="package-lock.json",
+        file_path="package-lock.json", package_name="left-pad", installed_version="1.0.0", description="d",
+        remediation="r", fingerprint=f"{sid:08d}{i:056d}", first_seen=db.utcnow(), occurrences=1)
+        for i in range(findings)])
+    for scanner in ("trivy-dependency", "gitleaks", "trivy-config"):
+        db.update_scanner_run(conn, sid, scanner, status="success",
+                              findings_count=findings if scanner == "trivy-dependency" else 0)
+    db.update_scan(conn, sid, status="completed", started_at=db.utcnow(), finished_at=db.utcnow(),
+                   elapsed_ms=100, risk_score=2 * findings)
+    return sid
+
+
+APP_TEXT = "(document.getElementById('app')?.textContent ?? '')"
+
+
+@pytest.mark.integration
+def test_browser_compare_never_preselects_the_same_scan_twice():
+    """H1: with one scan per project, Compare chose the newest scan on both sides."""
+    def seed(conn):
+        seed_scan(conn, "/srv/one")
+        seed_scan(conn, "/srv/two")
+
+    with open_app(seed) as (cdp, base):
+        go(cdp, base, "/compare", "!!document.getElementById('head')")
+        assert cdp.eval("[document.getElementById('base').value, document.getElementById('head').value]") == ["", ""]
+        cdp.wait_for(f"{APP_TEXT}.includes('Scan the same project twice to compare')")
+        assert not cdp.eval(f"{APP_TEXT}.includes('Choose two different scans')")
+
+
+@pytest.mark.integration
+def test_browser_every_finding_is_reachable_in_a_long_list():
+    """H2: 620 findings were announced as shown, but the table ended at 500."""
+    with open_app(lambda conn: seed_scan(conn, "/srv/big", findings=620)) as (cdp, base):
+        rows = "document.querySelectorAll('section[aria-label=\"Findings\"] tbody tr').length"
+        go(cdp, base, "/scans/1", f"{rows} > 0")
+        assert cdp.eval(rows) == 100
+        assert cdp.eval(f"{APP_TEXT}.includes('Showing 100 of 620')")
+        for expected in (200, 300, 400, 500, 600, 620):
+            cdp.real_click("button", "Show more")
+            cdp.wait_for(f"{rows} === {expected}")
+            assert cdp.eval(f"{APP_TEXT}.includes('Showing {expected} of 620')")
+        assert not cdp.eval("[...document.querySelectorAll('button')].some(b => b.textContent === 'Show more')")
+        titles = "new Set([...document.querySelectorAll('section[aria-label=\"Findings\"] tbody button.linklike')].map(b => b.textContent)).size"
+        assert cdp.eval(titles) == 620
