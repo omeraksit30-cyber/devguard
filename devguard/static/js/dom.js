@@ -24,8 +24,8 @@ export const mount = (node, ...children) => { node.replaceChildren(...children.f
 
 export const SEVERITIES = ["critical", "high", "medium", "low", "informational"];
 export const CATEGORIES = ["dependency", "secret", "config"];
-export const CATEGORY_LABEL = { dependency: "Dependencies", secret: "Secrets", config: "Configurations" };
-export const SCANNER_LABEL = { "trivy-dependency": "Trivy (dependencies)", gitleaks: "Gitleaks (secrets)", "trivy-config": "Trivy (configuration)" };
+export const CATEGORY_LABEL = { dependency: "Packages", secret: "Passwords and keys", config: "Configuration files" };
+export const SCANNER_LABEL = { "trivy-dependency": "Trivy (packages)", gitleaks: "Gitleaks (passwords and keys)", "trivy-config": "Trivy (configuration files)" };
 export const TOOL_LABEL = { trivy: "Trivy", gitleaks: "Gitleaks", "trivy-dependency": "Trivy", "trivy-config": "Trivy" };
 const cap = (x) => x.charAt(0).toUpperCase() + x.slice(1);
 

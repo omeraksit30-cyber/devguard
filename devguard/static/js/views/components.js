@@ -11,8 +11,8 @@ export const count = (n, one, many = one + "s") => `${n} ${n === 1 ? one : many}
 // Title and notes of one fix. The command is never put together here: package names come from the scanned project.
 export function describeFix(a) {
   if (a.category === "secret") {
-    return { title: `Remove ${count(a.finding_count, "possible secret")} from ${a.file_path}`,
-      notes: ["Remove the value, rotate it at the provider, load it from the environment."] };
+    return { title: `Remove ${count(a.finding_count, "possible password or key", "possible passwords or keys")} from ${a.file_path}`,
+      notes: ["If real, remove from the file and change at the provider; if only an example, mark as false alarm."] };
   }
   if (a.category === "config") {
     return { title: `Change ${count(a.finding_count, "risky setting")} in ${a.file_path}`,
@@ -24,7 +24,7 @@ export function describeFix(a) {
   const via = a.via_packages.join(", ");
   return {
     title: noFix ? `No fix is published yet for ${name}`
-      : a.target_version ? `Update ${name} to ${a.target_version} or newer` : `Update ${name} to its newest compatible version`,
+      : a.target_version ? `Update ${a.package} from ${a.installed_version} to ${a.target_version} or newer` : `Update ${name} to its newest compatible version`,
     notes: [
       noFix ? "Consider replacing it, or check again later." : a.command ? null : "Update it with your package manager.",
       a.major_change ? "This is a new major version: read its release notes before updating." : null,
@@ -57,6 +57,10 @@ export const scanRow = (s) => h("tr", {},
 
 export function riskCard(summary) {
   const r = summary.risk;
+  const parts = (r.parts ?? []).filter((x) => x.count && x.weight);
+  const total = parts.reduce((sum, x) => sum + x.count * x.weight, 0);
+  const formula = `${total} = ${parts.length ? parts.map((x) => `${x.count} ${x.severity} × ${x.weight}`).join(" + ") : "no counted findings"}`;
+  const unknown = riskText(r.score, r.incomplete) === "—";
   return h("div", { class: "card" },
     h("div", { class: "stat-label", text: "Risk score" }),
     h("div", { class: "row" },
@@ -66,6 +70,10 @@ export function riskCard(summary) {
     r.incomplete ? h("p", { class: "small muted", text: r.score > 0
       ? "Lower bound: scanners that did not run are not counted."
       : "No score available: the scanners that did not run could not report findings." }) : null,
+    r.parts ? h("details", { class: "small risk-why" }, h("summary", { text: "Why?" }),
+      unknown ? h("p", { text: "The checks that could have found problems did not run." }) : h("p", { text: formula }),
+      !unknown && total !== r.score ? h("p", { text: `This scan keeps the score it finished with (${r.score}). The line above uses your current marks.` }) : null,
+      h("p", { text: "Levels: low 1–9, moderate 10–29, high 30–59, severe from 60." })) : null,
     h("p", { class: "small muted", text: "Heuristic indicator, not a CVSS score." }));
 }
 
@@ -175,7 +183,7 @@ export function findingDetail(id) {
       h("p", { class: "sub mono", text: location ?? f.affected_target }),
       remediation(f),
       f.category === "secret"
-        ? h("div", { class: "banner info", text: "Value redacted — DevGuard never stores or displays matched secrets." }) : null,
+        ? h("div", { class: "banner info", text: "Value redacted — DevGuard never stores or displays matched passwords or keys." }) : null,
       f.description ? h("div", { class: "section" }, h("h3", { text: "Description" }), h("div", { class: "pre", text: f.description })) : null,
       h("details", { class: "section" }, h("summary", { text: "Technical details" }), h("dl", { class: "kv" },
         kv("ID", h("span", { class: "mono", text: f.rule_or_vulnerability_id })),
@@ -186,7 +194,7 @@ export function findingDetail(id) {
         kv("Installed version", f.installed_version && h("span", { class: "mono", text: f.installed_version })),
         kv("Fixed version", f.category === "dependency" ? h("span", { class: "mono", text: f.fixed_version ?? "none published" }) : null),
         kv("Original rating", f.category === "secret"
-          ? "Gitleaks does not assign severity; DevGuard treats potential secrets as High."
+          ? "Gitleaks does not assign severity; DevGuard treats potential passwords and keys as High."
           : (f.original_severity ?? "not provided")),
         kv("Scanner", `${SCANNER_LABEL[f.scanner] ?? f.scanner}${f.scanner_version ? " " + f.scanner_version : ""}`),
         kv("Occurrences", f.occurrences > 1 ? String(f.occurrences) : null),

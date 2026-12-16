@@ -8,8 +8,8 @@ import { findingPage, scanDetail } from "./views/scan.js";
 
 route(/^\/$/, projects, "projects");
 route(/^\/scans\/new$/, newScan, "new");
-route(/^\/scans\/(\d+)$/, scanDetail, "history");
-route(/^\/findings\/(\d+)$/, findingPage, "history");
+route(/^\/scans\/(\d+)$/, scanDetail, "projects");
+route(/^\/findings\/(\d+)$/, findingPage, "projects");
 route(/^\/compare$/, compare, "compare");
 route(/^\/history$/, history, "history");
 route(/^\/evaluation$/, evaluation, "evaluation");

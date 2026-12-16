@@ -52,7 +52,7 @@ export async function newScan(root, ctx) {
   sync();
   mount(root,
     h("div", { class: "page-head" }, h("div", {}, h("h1", { text: "New scan" }),
-      h("p", { class: "sub", text: "Checks dependencies, secrets and configuration files. Everything runs on this computer." }))),
+      h("p", { class: "sub", text: "Checks packages, passwords and keys, and configuration files. Everything runs on this computer." }))),
     form);
   if (ctx.query.has("add") || ctx.query.has("path")) path.focus();
 }

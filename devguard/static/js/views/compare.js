@@ -12,7 +12,7 @@ export async function compare(root, ctx) {
   const head = h("div", { class: "page-head" }, h("div", {}, h("h1", { text: "Compare scans" }),
     h("p", { class: "sub", text: "See which findings are new, resolved or persistent between two scans." })));
   if (list.length < 2) {
-    mount(root, head, empty("Not enough scans", `${SCAN_TWICE}.`));
+    mount(root, head, h("div", { class: "card" }, empty("Not enough scans", `${SCAN_TWICE}.`)));
     return;
   }
   // Default: the two most recent *completed* scans of one project, so the overall risk difference is

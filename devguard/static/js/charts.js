@@ -3,14 +3,14 @@ import { h, s, SEVERITIES } from "./dom.js";
 
 const cap = (x) => x.charAt(0).toUpperCase() + x.slice(1);
 
-export function severityBar(bySeverity) {
+export function severityBar(bySeverity, { small = false } = {}) {
   const total = SEVERITIES.reduce((n, k) => n + (bySeverity[k] || 0), 0);
-  const W = 600, H = 26;
+  const W = 600, H = small ? 10 : 18;
   const summary = SEVERITIES.map((k) => `${cap(k)} ${bySeverity[k] || 0}`).join(", ");
-  const svg = s("svg", { class: "chart bar", viewBox: `0 0 ${W} ${H}`, role: "img", "aria-label": `Severity distribution: ${summary}`,
-    preserveAspectRatio: "none" });
+  const svg = s("svg", { class: "chart bar" + (small ? " bar-small" : ""), viewBox: `0 0 ${W} ${H}`, role: "img",
+    "aria-label": `Severity distribution: ${summary}`, preserveAspectRatio: "none" });
   if (total === 0) {
-    svg.append(s("rect", { x: 0, y: 0, width: W, height: H, rx: 6, class: "fill-empty" }));
+    svg.append(s("rect", { x: 0, y: 0, width: W, height: H, rx: small ? 4 : 6, class: "fill-empty" }));
   } else {
     let x = 0;
     for (const k of SEVERITIES) {
@@ -21,8 +21,9 @@ export function severityBar(bySeverity) {
       x += w;
     }
   }
-  const legend = h("div", { class: "legend" }, SEVERITIES.map((k) =>
-    h("span", {}, h("span", { class: "swatch bg-" + k, "aria-hidden": "true" }), `${cap(k)} `, h("strong", { text: String(bySeverity[k] || 0) }))));
+  const shown = small ? SEVERITIES.filter((k) => bySeverity[k]) : SEVERITIES;
+  const legend = shown.length ? h("div", { class: "legend" + (small ? " legend-small" : "") }, shown.map((k) =>
+    h("span", {}, h("span", { class: "swatch bg-" + k, "aria-hidden": "true" }), `${cap(k)} `, h("strong", { text: String(bySeverity[k] || 0) })))) : null;
   return h("div", {}, svg, legend);
 }
 
