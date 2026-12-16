@@ -114,7 +114,7 @@ label { font-weight: 600; }
 @media (prefers-reduced-motion: reduce) { .st-busy::before { animation: none; } }
 
 .projects { list-style: none; margin: 0; padding: 0; border-top: 1px solid var(--border); }
-.project { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr) auto; gap: 8px 24px; align-items: start; padding: 14px 0; border-bottom: 1px solid var(--border); }
+.project { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr) 270px; gap: 8px 24px; align-items: start; padding: 14px 0; border-bottom: 1px solid var(--border); }
 .project p, .project h3 { margin: 0; overflow-wrap: anywhere; }
 .project h3 { font-size: var(--fs-h2); }
 .project-title { font-weight: 600; }

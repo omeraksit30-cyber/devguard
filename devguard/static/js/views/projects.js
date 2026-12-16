@@ -5,9 +5,10 @@ import { navigate } from "../router.js";
 
 const busy = (scan) => scan && ["queued", "running"].includes(scan.status);
 
-// Why a category has no result, in plain words. Raw scanner output stays on the scan page.
+// Why a category has no result, in plain words and in the past tense: the tool may be installed by now.
+// Raw scanner output stays on the scan page.
 function notChecked({ category, scanner, status, reason }) {
-  const why = { not_installed: `${TOOL_LABEL[scanner]} is not installed`, timeout: "the check took too long",
+  const why = { not_installed: `${TOOL_LABEL[scanner]} was not installed`, timeout: "the check took too long",
     failed: "the check failed", skipped: reason }[status] ?? "the result is unknown";
   return `${CATEGORY_LABEL[category]} were not checked: ${why}`;
 }
@@ -38,7 +39,7 @@ function projectRow(p, { error, reload }) {
       try { await api.del(`/projects/${p.id}`); reload(); } catch (err) { showError(error, err); }
     } }) : null;
   return h("li", { class: "project" },
-    h("div", { class: "project-id" }, h("h3", { text: p.name }), h("p", { class: "sub small mono", title: p.path, text: p.display_path })),
+    h("div", { class: "project-id" }, h("h3", {}, scan ? h("a", { href: `#/scans/${scan.id}`, text: p.name }) : p.name), h("p", { class: "sub small mono", title: p.path, text: p.display_path })),
     h("div", { class: "project-state" }, h("p", { class: "project-title" + (warn ? " warn" : ""), text: title }),
       details.map((d) => h("p", { class: "sub small", text: d })),
       p.can_scan ? null : h("p", { class: "sub small", text: p.id ? "This folder was moved or deleted." : "To scan this folder again, add it as a project." })),

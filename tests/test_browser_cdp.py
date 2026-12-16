@@ -567,7 +567,7 @@ def test_browser_incomplete_scans_never_read_as_clean_or_improved():
             cdp.call("Page.navigate", url=f"{base}/#/")
             cdp.wait_for("(document.getElementById('app')?.textContent ?? '').includes('Scan failed, result unknown')")
             assert not cdp.eval("document.getElementById('app').textContent.includes('No known problems')")
-            assert cdp.eval("document.getElementById('app').textContent.includes('Secrets were not checked: Gitleaks is not installed')")
+            assert cdp.eval("document.getElementById('app').textContent.includes('Secrets were not checked: Gitleaks was not installed')")
 
             # The failed scan has no score — not "0".
             open_route("/scans/4")
@@ -834,7 +834,7 @@ def test_browser_add_scan_and_remove_a_project(tmp_path):
         cdp.wait_for("document.querySelector('h1')?.textContent?.startsWith('Scan #1')")
 
         go(cdp, base, "/", f"{APP_TEXT}.includes('Scan failed, result unknown')")
-        assert cdp.eval("document.querySelector('.projects h3').textContent") == "shop api"
+        assert cdp.eval("document.querySelector('.projects h3 a[href=\"#/scans/1\"]').textContent") == "shop api"
         assert not cdp.eval(f"{APP_TEXT}.includes('Add your project')")
 
         go(cdp, base, "/scans/new")      # a known project is not asked for permission again
@@ -850,3 +850,18 @@ def test_browser_add_scan_and_remove_a_project(tmp_path):
         cdp.wait_for(f"{APP_TEXT}.includes('Past projects (1)')")
         go(cdp, base, "/scans/2")        # its scans are kept
         assert cdp.eval("document.querySelector('h1').textContent").startswith("Scan #2")
+
+
+@pytest.mark.integration
+def test_browser_project_columns_line_up_in_every_row():
+    """Rows with other buttons (Remove, Scan again, Open) used to start their columns elsewhere."""
+    def seed(conn):
+        seed_scan(conn, str(ROOT / "fixtures" / "vulnerable-app"), findings=3)     # sample, scanned
+        seed_scan(conn, "/srv/gone")                                               # past project
+
+    with open_app(seed) as (cdp, base):
+        go(cdp, base, "/", "document.querySelectorAll('.project').length === 3")
+        cdp.eval("document.querySelectorAll('details').forEach(d => { d.open = true; })")
+        for part in (".project-state", ".project-actions"):
+            assert cdp.eval(f"new Set([...document.querySelectorAll('.project {part}')]"
+                            ".map(e => Math.round(e.getBoundingClientRect().left))).size") == 1
