@@ -25,12 +25,11 @@ export const SCAN_HEADERS = ["Scan", "Time", "Target", "Label", "Status", "Durat
 
 export async function dashboard(root) {
   const [tools, scans] = await Promise.all([api.get("/system/tools"), api.get("/scans" + qs({ limit: 50 }))]);
-  const newBtn = h("a", { class: "btn primary", href: "#/scans/new", text: "New scan" });
   const head = h("div", { class: "page-head" },
-    h("div", {}, h("h1", { text: "Dashboard" }), h("p", { class: "sub", text: "Local scan results from Trivy and Gitleaks." })), newBtn);
+    h("div", {}, h("h1", { text: "Dashboard" }), h("p", { class: "sub", text: "Local scan results from Trivy and Gitleaks." })));
   if (!scans.items.length) {
     mount(root, head, toolStrip(tools), h("div", { class: "card section" },
-      empty("No scans yet", "Start your first scan to see findings here.", h("a", { class: "btn primary", href: "#/scans/new", text: "New scan" }))));
+      empty("No scans yet", "Start your first scan to see findings here.", h("a", { class: "btn", href: "#/scans/new", text: "New scan" }))));
     return;
   }
   const latest = await api.get(`/scans/${scans.items[0].id}`);

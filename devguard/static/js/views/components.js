@@ -38,15 +38,16 @@ export function incompleteBanner(scan) {
     text: `This scan is incomplete. ${n} scanner(s) did not run. Missing categories are unknown, not clean.` });
 }
 
-export function findingsTable(items, { onOpen, group = false, emptyText = "No findings match." } = {}) {
+// partial: more rows exist than are listed, so group headings show no count.
+export function findingsTable(items, { onOpen, group = false, partial = false, emptyText = "No findings match." } = {}) {
   if (!items.length) return h("div", { class: "table-wrap" }, h("p", { class: "state", text: emptyText }));
   const row = (f) => h("tr", { class: f.triage_status === "false_positive" ? "fp" : null },
     h("td", {}, severityBadge(f.severity)),
     h("td", { text: CATEGORY_LABEL[f.category] ?? f.category }),
-    h("td", { class: "mono", text: f.rule_or_vulnerability_id }),
     h("td", { class: "wrap" }, onOpen
       ? h("button", { class: "linklike", type: "button", onclick: () => onOpen(f), text: f.title })
-      : h("a", { href: `#/findings/${f.id}`, text: f.title })),
+      : h("a", { href: `#/findings/${f.id}`, text: f.title }),
+      h("span", { class: "finding-id mono", text: f.rule_or_vulnerability_id })),
     h("td", { class: "wrap mono", text: f.affected_target }),
     h("td", {}, statusBadge(f.triage_status ?? "open")),
     h("td", { class: "small", text: fmtTime(f.first_seen) }));
@@ -54,10 +55,10 @@ export function findingsTable(items, { onOpen, group = false, emptyText = "No fi
   if (group) {
     rows = CATEGORIES.flatMap((c) => {
       const part = items.filter((f) => f.category === c);
-      return part.length ? [h("tr", { class: "group-row" }, h("td", { colspan: 7, text: `${CATEGORY_LABEL[c]} (${part.length})` })), ...part.map(row)] : [];
+      return part.length ? [h("tr", { class: "group-row" }, h("td", { colspan: 6, text: CATEGORY_LABEL[c] + (partial ? "" : ` (${part.length})`) })), ...part.map(row)] : [];
     });
   } else rows = items.map(row);
-  return table(["Severity", "Category", "ID", "Title", "Affected target", "Triage", "First seen"], rows);
+  return table(["Severity", "Category", "Title", "Affected target", "Triage", "First seen"], rows);
 }
 
 // Finding detail body, used by both the drawer and the standalone page.

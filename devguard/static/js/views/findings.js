@@ -4,6 +4,9 @@ import { CATEGORIES, CATEGORY_LABEL, SEVERITIES, errorBox, h, loading, mount, st
 import { setQuery } from "../router.js";
 import { findingsTable, openFindingDrawer } from "./components.js";
 
+const PAGE = 100;
+const MAX_LIMIT = 2000;  // the API's upper bound for one request
+
 export function findingsPanel(scan, query, onTriageChanged) {
   const state = {
     category: CATEGORIES.includes(query.get("category")) ? query.get("category") : "",
@@ -16,29 +19,51 @@ export function findingsPanel(scan, query, onTriageChanged) {
   const body = h("div", {}, loading());
   const tabs = h("div", { class: "tabs", role: "tablist", "aria-label": "Category" });
   let seq = 0;
+  let items = [];
 
-  async function refresh() {
+  const load = (offset, limit) => api.get(`/scans/${scan.id}/findings` + qs({
+    category: state.category, severity: state.severity, q: state.q,
+    triage: state.triage || (state.fp ? "all" : ""), sort: state.group ? "category" : "severity", offset, limit,
+  }));
+
+  // keepRows: after a triage change, list as many rows as before instead of jumping back to the first page.
+  async function refresh({ keepRows = false } = {}) {
     if (seq > 0 && !body.isConnected) return;
     setQuery({ category: state.category, severity: state.severity.join(","), triage: state.triage, fp: state.fp, q: state.q, group: state.group });
     renderTabs();
     const mine = ++seq;
     try {
-      const data = await api.get(`/scans/${scan.id}/findings` + qs({
-        category: state.category, severity: state.severity, q: state.q,
-        triage: state.triage || (state.fp ? "all" : ""), sort: state.group ? "category" : "severity",
-      }));
+      const data = await load(0, keepRows ? Math.min(Math.max(PAGE, items.length), MAX_LIMIT) : PAGE);
       if (mine !== seq) return;
-      const cat = state.category && scan.summary.by_category[state.category];
-      const unknown = cat && cat.status !== "success";
-      mount(body,
-        h("p", { class: "small muted", role: "status", text: `${data.total} finding(s) shown` }),
-        findingsTable(data.items, {
-          group: state.group,
-          onOpen: (f) => openFindingDrawer(f.id, () => { onTriageChanged?.(); refresh(); }),
-          emptyText: unknown ? "This scanner did not complete, so results for this category are unknown — not clean."
-            : "No findings match the current filters.",
-        }));
-    } catch (err) { if (mine === seq) mount(body, errorBox(err, refresh)); }
+      items = data.items;
+      renderTable(data.total);
+    } catch (err) { if (mine === seq) mount(body, errorBox(err, () => refresh())); }
+  }
+
+  function renderTable(total) {
+    const cat = state.category && scan.summary.by_category[state.category];
+    const unknown = cat && cat.status !== "success";
+    const error = h("div", { role: "alert" });
+    const more = items.length < total ? h("button", { class: "btn", type: "button", text: "Show more", onclick: async () => {
+      const mine = seq;
+      more.disabled = true;
+      try {
+        const data = await load(items.length, PAGE);
+        if (mine !== seq) return;
+        items = items.concat(data.items);
+        renderTable(data.total)?.focus();
+      } catch (err) { if (mine === seq) { mount(error, errorBox(err)); more.disabled = false; } }
+    } }) : null;
+    mount(body,
+      h("p", { class: "small muted", role: "status", text: total ? `Showing ${items.length} of ${total}` : "Showing 0 findings" }),
+      findingsTable(items, {
+        group: state.group, partial: items.length < total,
+        onOpen: (f) => openFindingDrawer(f.id, () => { onTriageChanged?.(); refresh({ keepRows: true }); }),
+        emptyText: unknown ? "This scanner did not complete, so results for this category are unknown — not clean."
+          : "No findings match the current filters.",
+      }),
+      error, more && h("p", { class: "more" }, more));
+    return more;
   }
 
   function renderTabs() {

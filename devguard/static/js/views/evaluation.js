@@ -15,14 +15,13 @@ function results(run) {
         h("td", { class: "mono", text: c.id }), h("td", { text: c.name }),
         h("td", {}, h("span", { class: c.passed ? "pass" : "fail", text: c.passed ? "PASS" : "FAIL" })),
         h("td", { class: "wrap", text: c.evidence }))))),
-    h("div", { class: "grid grid-2 section" },
-      h("div", {}, h("h2", { text: "Environment" }), table(["Item", "Value"], Object.entries(res.environment).map(([k, v]) =>
+    h("section", { class: "section" }, h("h2", { text: "Environment" }), table(["Item", "Value"], Object.entries(res.environment).map(([k, v]) =>
         h("tr", {}, h("td", { text: { os: "Operating system", python: "Python", trivy: "Trivy", gitleaks: "Gitleaks" }[k] ?? k }), h("td", { class: "mono wrap", text: v ?? "not recorded" }))))),
-      h("div", {}, h("h2", { text: "Fixture scans" }), table(["Scan", "Status", "Duration", ...CATEGORIES.map((c) => CATEGORY_LABEL[c]), "Risk"],
+    h("section", { class: "section" }, h("h2", { text: "Fixture scans" }), table(["Scan", "Status", "Duration", ...CATEGORIES.map((c) => CATEGORY_LABEL[c]), "Risk"],
         Object.entries(res.scans).map(([name, s]) => h("tr", {},
           h("td", {}, h("a", { href: `#/scans/${s.id}`, text: `#${s.id} ${name.replace("_", " ")}` })), h("td", {}, statusBadge(s.status)),
           h("td", { class: "num", text: fmtDuration(s.elapsed_ms) }), CATEGORIES.map((c) => h("td", { class: "num", text: cell(s, c) })),
-          h("td", { class: "num", text: riskText(s.risk_score, isIncomplete(s)) })))))),
+          h("td", { class: "num", text: riskText(s.risk_score, isIncomplete(s)) }))))),
     comp ? h("section", { class: "section" }, h("h2", { text: "Comparison: vulnerable-app → fixed-app" }),
       table(["Category", "New", "Resolved", "Persistent"], comp.categories.map((c) => h("tr", {},
         h("td", { text: CATEGORY_LABEL[c.category] }),
@@ -43,7 +42,7 @@ export async function evaluation(root, ctx) {
 
   function render() {
     const running = current?.status === "running";
-    const runBtn = h("button", { class: "btn primary", type: "button", disabled: running, text: running ? "Running…" : "Run evaluation", onclick: async () => {
+    const runBtn = h("button", { class: "btn", type: "button", disabled: running, text: running ? "Running…" : "Run evaluation", onclick: async () => {
       mount(error);
       try { current = await api.post("/evaluation/run"); render(); schedule(); } catch (err) { mount(error, h("div", { class: "banner error", text: err.message })); }
     } });

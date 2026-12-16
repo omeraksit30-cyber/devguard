@@ -3,35 +3,43 @@ import { CATEGORY_LABEL, baseName, empty, errorBox, fmtTime, h, isIncomplete, lo
 import { navigate } from "../router.js";
 import { findingsTable, openFindingDrawer } from "./components.js";
 
+const SCAN_TWICE = "Scan the same project twice to compare";
+
 export async function compare(root, ctx) {
   const list = (await api.get("/scans" + qs({ limit: 200 }))).items.filter((s) => ["completed", "partial"].includes(s.status));
   const head = h("div", { class: "page-head" }, h("div", {}, h("h1", { text: "Compare scans" }),
     h("p", { class: "sub", text: "See which findings are new, resolved or persistent between two scans." })));
   if (list.length < 2) {
-    mount(root, head, h("div", { class: "card" }, empty("Not enough scans", "Two completed or partial scans are needed for a comparison.",
-      h("a", { class: "btn primary", href: "#/scans/new", text: "New scan" }))));
+    mount(root, head, empty("Not enough scans", `${SCAN_TWICE}.`));
     return;
   }
-  // Default: the two most recent *completed* scans of one target, so the overall risk difference is
-  // meaningful. Falls back to the two most recent comparable scans when no target has two completed ones.
-  const done = list.filter((s) => s.status === "completed");
-  const pairTarget = done.find((s) => done.filter((x) => x.target_path === s.target_path).length >= 2)?.target_path;
-  const pair = pairTarget ? done.filter((s) => s.target_path === pairTarget)
-    : list.filter((s) => s.target_path === list[0].target_path).concat(list).slice(0, 2);
-  let base = Number(ctx.query.get("base")) || pair[1].id;
-  let headId = Number(ctx.query.get("head")) || pair[0].id;
+  // Default: the two most recent *completed* scans of one project, so the overall risk difference is
+  // meaningful, else its two most recent comparable scans. Never two projects, never one scan twice.
+  const latestPair = (items) => {
+    const newer = items.find((s) => items.filter((x) => x.target_path === s.target_path).length >= 2);
+    return newer ? items.filter((s) => s.target_path === newer.target_path).slice(0, 2) : null;
+  };
+  let base = Number(ctx.query.get("base")) || null;
+  let headId = Number(ctx.query.get("head")) || null;
+  const untouched = !base && !headId;
+  if (untouched) [headId, base] = (latestPair(list.filter((s) => s.status === "completed")) ?? latestPair(list) ?? []).map((s) => s.id);
 
   const option = (s, sel) => h("option", { value: s.id, selected: s.id === sel,
     text: `#${s.id} · ${baseName(s.target_path)} · ${fmtTime(s.started_at)}${s.label ? " · " + s.label : ""}${s.status === "partial" ? " · partial" : ""}` });
   const go = () => navigate(`/compare${qs({ base: baseSel.value, head: headSel.value })}`);
-  const baseSel = h("select", { id: "base", onchange: go }, list.map((s) => option(s, base)));
-  const headSel = h("select", { id: "head", onchange: go }, list.map((s) => option(s, headId)));
+  const none = (sel) => h("option", { value: "", selected: !sel, text: "Choose a scan…" });
+  const baseSel = h("select", { id: "base", onchange: go }, none(base), list.map((s) => option(s, base)));
+  const headSel = h("select", { id: "head", onchange: go }, none(headId), list.map((s) => option(s, headId)));
   const pickers = h("div", { class: "card grid grid-2" },
     h("div", { class: "field" }, h("label", { for: "base", text: "Base (older)" }), baseSel),
     h("div", { class: "field" }, h("label", { for: "head", text: "Head (newer)" }), headSel));
   const out = h("div", { class: "section" }, loading());
   mount(root, head, pickers, out);
 
+  if (!base || !headId) {
+    mount(out, h("div", { class: "banner info", text: untouched ? `${SCAN_TWICE}. You can also choose any two scans above.` : "Choose the second scan to compare." }));
+    return;
+  }
   if (base === headId) { mount(out, h("div", { class: "banner info", text: "Choose two different scans to compare." })); return; }
   let r;
   try { r = await api.get("/compare" + qs({ base, head: headId })); } catch (err) { mount(out, errorBox(err)); return; }

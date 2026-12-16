@@ -7,7 +7,7 @@ export async function history(root, ctx) {
   const target = ctx.query.get("target") || "";
   const data = await api.get("/scans" + qs({ target_path: target, limit: 200 }));
   const selected = new Set();
-  const compareBtn = h("button", { class: "btn primary", type: "button", disabled: true, text: "Compare selected (0/2)", onclick: () => {
+  const compareBtn = h("button", { class: "btn", type: "button", disabled: true, text: "Compare selected (0/2)", onclick: () => {
     const [a, b] = [...selected].sort((x, y) => x - y);
     navigate(`/compare${qs({ base: a, head: b })}`);
   } });
@@ -36,5 +36,5 @@ export async function history(root, ctx) {
       h("div", { class: "row" }, filter, compareBtn)),
     data.items.length ? table([h("th", { scope: "col" }, h("span", { class: "small", text: "Pick 2" })), ...SCAN_HEADERS], rows)
       : h("div", { class: "card" }, empty("No scans found", target ? "No scans exist for this target." : "Start a scan to build history.",
-        h("a", { class: "btn primary", href: "#/scans/new", text: "New scan" }))));
+        h("a", { class: "btn", href: "#/scans/new", text: "New scan" }))));
 }

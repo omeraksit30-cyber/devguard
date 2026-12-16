@@ -5,10 +5,10 @@ import { navigate } from "../router.js";
 export async function newScan(root) {
   const cfg = await api.get("/system/config");
   const dirs = cfg.allowed_roots.flatMap((r) => r.directories);
-  const path = h("input", { type: "text", id: "target", required: true, autocomplete: "off", spellcheck: "false", value: dirs[0] ?? "" });
+  const path = h("input", { type: "text", id: "target", required: true, autocomplete: "off", spellcheck: "false" });
   const picker = h("select", { id: "picker", onchange: (ev) => { if (ev.target.value) path.value = ev.target.value; } },
     h("option", { value: "", text: dirs.length ? "Choose a directory…" : "No directories found under the allowed roots" }),
-    dirs.map((d, i) => h("option", { value: d, selected: i === 0, text: `${baseName(d)} — ${d}` })));
+    dirs.map((d) => h("option", { value: d, text: `${baseName(d)} — ${d}` })));
   const label = h("input", { type: "text", id: "label", maxlength: 200, placeholder: "e.g. before upgrade" });
   const confirm = h("input", { type: "checkbox", id: "confirm", required: true });
   const error = h("div", { role: "alert" });

@@ -350,8 +350,8 @@ def test_browser_real_mouse_downloads_and_docs():
             cdp.wait_for("document.querySelector('h1')?.textContent === 'History'")
             cdp.real_click('tbody tr:nth-child(1) input[type="checkbox"]')
             cdp.real_click('tbody tr:nth-child(2) input[type="checkbox"]')
-            cdp.wait_for("!document.querySelector('.page-head button.btn.primary').disabled")
-            cdp.real_click(".page-head button.btn.primary", "Compare selected (2/2)")
+            cdp.wait_for("!document.querySelector('.page-head button.btn').disabled")
+            cdp.real_click(".page-head button.btn", "Compare selected (2/2)")
             cdp.wait_for("document.querySelector('h1')?.textContent === 'Compare scans'")
             cdp.real_click('button[role="tab"]', "Resolved")
             cdp.wait_for("document.querySelectorAll('tbody tr').length >= 49")
@@ -717,3 +717,62 @@ def test_browser_every_finding_is_reachable_in_a_long_list():
         assert not cdp.eval("[...document.querySelectorAll('button')].some(b => b.textContent === 'Show more')")
         titles = "new Set([...document.querySelectorAll('section[aria-label=\"Findings\"] tbody button.linklike')].map(b => b.textContent)).size"
         assert cdp.eval(titles) == 620
+
+
+@pytest.mark.integration
+def test_browser_theme_choice_is_applied_and_remembered():
+    with open_app(lambda conn: seed_scan(conn, "/srv/app", findings=2)) as (cdp, base):
+        cdp.call("Emulation.setEmulatedMedia", features=[{"name": "prefers-color-scheme", "value": "light"}])
+        go(cdp, base, "/")
+        theme = "document.documentElement.dataset.theme"
+        background = "getComputedStyle(document.body).backgroundColor"
+        choose = ("(() => {{ const s = document.getElementById('theme'); s.value = '{}';"
+                  " s.dispatchEvent(new Event('change', {{ bubbles: true }})); }})()")
+        assert cdp.eval("document.getElementById('theme').value") == "system"
+        assert (cdp.eval(theme), cdp.eval(background)) == ("light", "rgb(243, 245, 247)")
+        cdp.call("Emulation.setEmulatedMedia", features=[{"name": "prefers-color-scheme", "value": "dark"}])
+        cdp.wait_for(f"{theme} === 'dark'")                       # System follows the computer
+        cdp.eval(choose.format("light"))
+        assert cdp.eval(theme) == "light"
+        go(cdp, base, "/history")                                  # a new page load keeps the choice
+        assert (cdp.eval(theme), cdp.eval("document.getElementById('theme').value")) == ("light", "light")
+        cdp.eval(choose.format("dark"))
+        assert (cdp.eval(theme), cdp.eval(background)) == ("dark", "rgb(18, 22, 29)")
+
+
+@pytest.mark.integration
+def test_browser_new_scan_starts_with_nothing_selected():
+    """H3: the first folder used to be filled in without asking."""
+    with open_app(lambda conn: None) as (cdp, base):
+        go(cdp, base, "/scans/new")
+        assert cdp.eval("[document.getElementById('picker').value, document.getElementById('target').value]") == ["", ""]
+
+
+@pytest.mark.integration
+def test_browser_desktop_layout_fixes():
+    """H4: no table is cut off on Evaluation; H5: IDs stay on one line; H7: the footer covers nothing."""
+    from devguard import db
+
+    scans = {name: {"id": 1, "status": "completed", "elapsed_ms": 61234, "risk_score": 145, "incomplete": False,
+                    "by_category": {c: {"status": "success", "count": 22} for c in ("dependency", "secret", "config")}}
+             for name in ("vulnerable", "vulnerable_repeat", "fixed")}
+    results = {"checks": [], "scans": scans, "comparison": None,
+               "environment": {"os": "macOS-27.2-arm64-arm-64bit", "python": "3.12.16", "trivy": "0.76.2", "gitleaks": "8.30.1"}}
+
+    def seed(conn):
+        seed_scan(conn, "/srv/app", findings=40, title="A long advisory title that needs the width of its column " * 3)
+        run_id = db.create_evaluation_run(conn)
+        db.update_evaluation_run(conn, run_id, status="passed", results_json=json.dumps(results))
+
+    with open_app(seed) as (cdp, base):
+        go(cdp, base, "/evaluation", f"{APP_TEXT}.includes('Fixture scans')")
+        cut = "[...document.querySelectorAll('.table-wrap')].filter(w => w.scrollWidth > w.clientWidth).length"
+        assert cdp.eval(cut) == 0
+
+        go(cdp, base, "/scans/1", "document.querySelectorAll('.finding-id').length > 0")
+        assert cdp.eval(cut) == 0
+        assert cdp.eval("[...document.querySelectorAll('.finding-id')].every("
+                        "e => e.offsetHeight <= parseFloat(getComputedStyle(e).lineHeight) + 1)")
+        assert cdp.eval("getComputedStyle(document.querySelector('footer')).position") == "static"
+        assert cdp.eval("document.querySelector('footer').getBoundingClientRect().top >="
+                        " document.querySelector('main').getBoundingClientRect().bottom - 1")
