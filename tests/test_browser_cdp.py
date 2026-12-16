@@ -962,6 +962,8 @@ def test_browser_result_says_what_changed_and_what_was_not_checked():
         assert cdp.eval("location.hash") == "#/compare?base=1&head=2"
 
 
+ENV_ROW = "[...document.querySelectorAll('.fix')].find(x => x.textContent.includes('.env.example'))"
+ROW_UNDO = "[...document.querySelectorAll('.fix button')].some(b => b.textContent === 'Undo')"
 UNDO = "[...document.querySelectorAll('#toast button')].some(b => b.textContent === 'Undo')"
 FIXES = "document.querySelectorAll('.fix').length"
 PRESSED = "[...document.querySelectorAll('.statuses button')].filter(b => b.getAttribute('aria-pressed') === 'true').map(b => b.textContent).join()"
@@ -985,23 +987,25 @@ def test_browser_sample_secrets_become_false_alarms_in_one_click_and_back():
             const b = [...li.querySelectorAll('button')].find(x => x.textContent === 'Mark both as false alarms');
             return Boolean(b) && !b.closest('details') && b.offsetHeight > 0; })()""")
         cdp.real_click('.fix button[aria-label$=".env.example"]', "Mark both as false alarms")
-        cdp.wait_for(f"{FIXES} === 6 && {UNDO}")
+        cdp.wait_for(f"{HEADLINE}.startsWith('6 fixes') && {ROW_UNDO}")
         shown_at = time.monotonic()
-        assert cdp.eval("document.querySelector('#toast').getAttribute('role')") == "status"
-        assert cdp.eval("document.querySelector('#toast').textContent") == "2 findings marked as “False alarm”.Undo"
+        assert cdp.eval(FIXES) == 7                              # the row stays until the Undo is over
+        assert cdp.eval(f"{ENV_ROW}.querySelector('.marked').textContent") == "Marked as false alarm"
+        assert cdp.eval(f"{ENV_ROW}.querySelector('.marked').getAttribute('role')") == "status"
         assert cdp.eval(f"{APP_TEXT}.includes('Not listed: 2 marked as “False alarm”.')")
         assert cdp.eval(f"{APP_TEXT}.includes('Risk 135')")
         assert sum(status == "false_positive" for _, status, _ in stored(cdp)) == 2
         assert time.monotonic() - shown_at < 5, "the machine is too slow to judge the six seconds"
-        cdp.real_click("#toast button", "Undo")
-        cdp.wait_for(f"{FIXES} === 7")
-        assert stored(cdp) == before and cdp.eval(f"{APP_TEXT}.includes('Risk 145')")
+        cdp.real_click(".fix button", "Undo")
+        cdp.wait_for(f"{HEADLINE}.startsWith('7 fixes')")
+        assert cdp.eval(FIXES) == 7 and stored(cdp) == before and cdp.eval(f"{APP_TEXT}.includes('Risk 145')")
 
         cdp.real_click('.fix button[aria-label$=".env.example"]', "Mark both as false alarms")
-        cdp.wait_for(UNDO)
+        cdp.wait_for(ROW_UNDO)
         start = time.monotonic()
-        cdp.wait_for(f"!({UNDO})")
+        cdp.wait_for(f"{FIXES} === 6 && !({ROW_UNDO})")
         assert 5 < time.monotonic() - start < 8
+        assert not cdp.eval(f"Boolean({ENV_ROW})")
 
 
 @pytest.mark.integration
@@ -1089,3 +1093,86 @@ def test_browser_drawer_and_undo_fit_a_phone():
         assert cdp.eval("""(() => { const d = document.querySelector('.drawer'), t = document.querySelector('.toast').getBoundingClientRect();
             return d.scrollWidth <= d.clientWidth && t.left >= 0 && t.right <= 375 && t.bottom <= 812; })()""")
         cdp.real_click('.drawer button[type="submit"]', "Save note")   # the message does not cover it
+
+
+@pytest.mark.integration
+@pytest.mark.parametrize("block", ["center", "end"])
+def test_browser_a_double_click_marks_only_the_row_that_was_clicked(block):
+    """The next file moved under the mouse, so the second click of a double click marked src/config.js as well.
+
+    "end" puts the button at the bottom edge, where the Undo message of other changes appears."""
+    with open_app(lambda conn: seed_recorded(conn, "/srv/shop-api"), width=1280, height=800) as (cdp, base):
+        go(cdp, base, "/scans/1", f"{FIXES} === 7")
+        box = "(() => { const r = " + ENV_ROW + ".getBoundingClientRect(); return [Math.round(r.top + scrollY), Math.round(r.height)]; })()"
+        x, y = cdp.eval(f"""(() => {{ const b = {ENV_ROW}.querySelector('.mark button'); b.scrollIntoView({{ block: '{block}' }});
+            const r = b.getBoundingClientRect(); return [Math.round(r.left + r.width / 2), Math.round(r.top + r.height / 2)]; }})()""")
+        height = cdp.eval(box)[1]
+        for pause in (0.2, 0):
+            cdp.call("Input.dispatchMouseEvent", type="mouseMoved", x=x, y=y)
+            cdp.call("Input.dispatchMouseEvent", type="mousePressed", x=x, y=y, button="left", clickCount=1)
+            cdp.call("Input.dispatchMouseEvent", type="mouseReleased", x=x, y=y, button="left", clickCount=1)
+            time.sleep(pause)
+        cdp.wait_for(f"{HEADLINE}.startsWith('6 fixes')")
+        time.sleep(0.5)                                          # a wrong second mark would be saved by now
+        marked = [f for f in stored(cdp) if f[1] != "open"]
+        assert [f[1] for f in marked] == ["false_positive"] * 2
+        assert cdp.eval(FIXES) == 7 and cdp.eval(box)[1] == height and cdp.eval(ROW_UNDO)
+        assert cdp.eval(f"{ENV_ROW}.textContent.includes('Marked as false alarm')")
+        assert cdp.eval("[...document.querySelectorAll('.marked')].filter(m => m.textContent).length") == 1
+        cdp.wait_for(f"{FIXES} === 6")
+
+
+@pytest.mark.integration
+def test_browser_the_drawer_gives_the_same_fix_as_the_list():
+    with open_app(lambda conn: seed_recorded(conn, "/srv/shop-api"), height=800) as (cdp, base):
+        go(cdp, base, "/scans/1", f"{FIXES} === 7")
+        title, command = cdp.eval("""(() => { const li = [...document.querySelectorAll('.fix')].find(x => x.textContent.includes('express 4.16.0'));
+            return [li.querySelector('h3').textContent, li.querySelector('code').textContent]; })()""")
+        assert command == 'npm install "express@^4.20.0"'
+        cdp.real_click('button[role="tab"]', "All findings")
+        cdp.wait_for("document.querySelectorAll('tbody button.linklike').length === 49")
+        cdp.eval("[...document.querySelectorAll('tbody tr')].find(r => r.textContent.includes('qs@6.5.1')).querySelector('button').click()")
+        cdp.wait_for("Boolean(document.querySelector('.remediation'))")
+        shown = cdp.eval("document.querySelector('.remediation').innerText")
+        assert title in shown and "Comes in through express 4.16.0" in shown and "Upgrade qs" not in shown
+        assert cdp.eval("document.querySelector('.remediation code').textContent") == command
+        cdp.eval("""Object.defineProperty(navigator, 'clipboard', { configurable: true,
+                    value: { writeText: async (t) => { window.copied = t; } } })""")
+        cdp.real_click(".remediation button", "Copy")
+        cdp.wait_for(f"window.copied === {json.dumps(command)}")
+        assert cdp.eval("document.querySelector('.drawer details').open") is False
+        assert cdp.eval("document.querySelector('.drawer details').textContent.includes('Fixed version')")
+
+
+@pytest.mark.integration
+def test_browser_an_unsaved_note_is_saved_before_the_finding_is_left():
+    with open_app(lambda conn: seed_recorded(conn, "/srv/shop-api"), height=800) as (cdp, base):
+        go(cdp, base, "/scans/1?view=all", "document.querySelectorAll('tbody button.linklike').length === 49")
+        page = "document.querySelector('.drawer-head a')?.getAttribute('href')"
+        notes = lambda: [f[2] for f in stored(cdp) if f[2]]
+        cdp.real_click("tbody button.linklike")
+        cdp.wait_for("Boolean(document.querySelector('#triage-note'))")
+        first = cdp.eval(page)
+        cdp.real_type("#triage-note", "one")
+        cdp.real_click(".drawer-head button", "Next")
+        cdp.wait_for(f"{page} !== '{first}' && Boolean(document.querySelector('#triage-note'))")
+        assert notes() == ["one"]
+        cdp.real_type("#triage-note", "two")
+        cdp.real_click(".drawer-head button", "Previous")
+        cdp.wait_for(f"{page} === '{first}' && document.querySelector('#triage-note')?.value === 'one'")
+        assert sorted(notes()) == ["one", "two"]
+
+        cdp.real_type("#triage-note", "three")
+        cdp.eval(SAVING_FAILS)
+        for button in ("Next", "Close"):
+            cdp.eval("document.querySelector('.drawer .banner.error')?.remove()")
+            cdp.real_click(".drawer-head button", button)
+            cdp.wait_for("document.querySelector('.drawer .banner.error')?.textContent.startsWith('The note is not saved')")
+            assert cdp.eval(page) == first and cdp.eval("document.querySelector('#triage-note').value") == "three"
+            assert cdp.eval("""(() => { const r = document.querySelector('.drawer .banner.error').getBoundingClientRect();
+                return r.top >= 0 && r.bottom <= 800; })()""")
+        cdp.eval("window.fetch = window.realFetch")
+        assert sorted(notes()) == ["one", "two"]
+        cdp.real_click(".drawer-head button", "Close")
+        cdp.wait_for("!document.querySelector('.drawer')")
+        assert sorted(notes()) == ["three", "two"]

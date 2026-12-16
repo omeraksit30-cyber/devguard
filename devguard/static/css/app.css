@@ -193,6 +193,9 @@ td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
 .drawer-head { display: flex; justify-content: space-between; gap: 12px; align-items: center; flex-wrap: wrap; margin-bottom: 14px; }
 .drawer { padding-bottom: 88px; }  /* room for the Undo message on narrow screens */
 .statuses { margin-bottom: 8px; }
+.mark { display: inline-grid; align-items: center; } .mark > * { grid-area: 1 / 1; }
+.is-marked .mark button { visibility: hidden; } .marked { font-weight: 600; font-size: var(--fs-small); }
+.fix-title { font-weight: 600; } .remediation .sub { margin-top: 8px; }
 .statuses .btn[aria-pressed="true"] { background: var(--primary); border-color: var(--primary); color: var(--primary-text); }
 .detail-title { margin: 12px 0 4px; overflow-wrap: anywhere; }
 details > .kv { margin-top: 12px; }

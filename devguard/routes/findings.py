@@ -7,6 +7,7 @@ from fastapi import APIRouter, Depends, Query
 
 from .. import db
 from ..db import load_findings
+from ..engine.actions import build_actions
 from ..engine.normalize import sort_findings
 from ..models import ApiError, Category, ScannerName, Severity
 from . import get_conn, require_scan
@@ -48,6 +49,14 @@ def list_findings(
     return {"total": len(items), "items": items[offset:offset + limit]}
 
 
+def _package_fix(conn: sqlite3.Connection, scan: dict, f: dict) -> dict | None:
+    """The entry of the fix list that covers this dependency finding, also when the finding itself is marked."""
+    if f["category"] != "dependency":
+        return None
+    listed = [x for x in load_findings(conn, scan) if x["triage_status"] == "open" or x["id"] == f["id"]]
+    return next((a for a in build_actions(listed) if f["id"] in a["finding_ids"]), None)
+
+
 @router.get("/findings/{finding_id}")
 def get_finding(finding_id: int, conn: sqlite3.Connection = Depends(get_conn)):
     f = db.get_finding(conn, finding_id)
@@ -62,5 +71,6 @@ def get_finding(finding_id: int, conn: sqlite3.Connection = Depends(get_conn)):
         "scanner_version": run["tool_version"] if run else None,
         "triage": {"status": t["status"] if t else "open", "note": t["note"] if t else None,
                    "updated_at": t["updated_at"] if t else None},
+        "fix": _package_fix(conn, scan, f),
         "seen_in_scans": db.scans_with_fingerprint(conn, scan["target_path"], f["fingerprint"]),
     }

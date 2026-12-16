@@ -3,7 +3,37 @@ import {
   CATEGORIES, CATEGORY_LABEL, SCANNER_LABEL, baseName, copyBox, errorBox, fmtDuration, fmtTime, h, incompleteBadge, isIncomplete, loading, mount,
   riskLevelLabel, riskText, safeLink, severityBadge, statusBadge, statusLabel, table, TOOL_LABEL,
 } from "../dom.js";
-import { STATUSES, mark, onTriage } from "./triage.js";
+import { navigate } from "../router.js";
+import { STATUSES, mark, moveUndoToMessage, onTriage } from "./triage.js";
+
+export const count = (n, one, many = one + "s") => `${n} ${n === 1 ? one : many}`;
+
+// Title and notes of one fix. The command is never put together here: package names come from the scanned project.
+export function describeFix(a) {
+  if (a.category === "secret") {
+    return { title: `Remove ${count(a.finding_count, "possible secret")} from ${a.file_path}`,
+      notes: ["Remove the value, rotate it at the provider, load it from the environment."] };
+  }
+  if (a.category === "config") {
+    return { title: `Change ${count(a.finding_count, "risky setting")} in ${a.file_path}`,
+      notes: ["The findings explain what to change and why."] };
+  }
+  const name = `${a.package} ${a.installed_version}`;
+  const noFix = a.unfixed_count === a.finding_count;
+  const folder = (a.file_path ?? "").split("/").slice(0, -1).join("/");
+  const via = a.via_packages.join(", ");
+  return {
+    title: noFix ? `No fix is published yet for ${name}`
+      : a.target_version ? `Update ${name} to ${a.target_version} or newer` : `Update ${name} to its newest compatible version`,
+    notes: [
+      noFix ? "Consider replacing it, or check again later." : a.command ? null : "Update it with your package manager.",
+      a.major_change ? "This is a new major version: read its release notes before updating." : null,
+      folder && !noFix ? `Do this in the folder ${folder}.` : null,
+      via ? (noFix ? `Found in packages it brings in: ${via}` : `Also covers ${via}`) : null,
+      !noFix && a.unfixed_count ? `${count(a.unfixed_count, "finding")} of this package ${a.unfixed_count === 1 ? "has" : "have"} no published fix yet.` : null,
+    ].filter(Boolean),
+  };
+}
 
 // Why a category has no result, in plain words and in the past tense: the tool may be installed by now.
 // Raw scanner output stays in the scan details.
@@ -75,9 +105,22 @@ export function findingsTable(items, { onOpen, group = false, partial = false, e
   return table(["Severity", "Finding", "Where", "Status"], rows);
 }
 
+// What to do about a package, in the words of the fix list. Without a command the scanner's own text is shown.
+function remediation(f) {
+  const through = f.direct_parent && f.direct_parent !== f.affected_target ? f.direct_parent.replace(/@(?=[^@]*$)/, " ") : null;
+  // A finding without a fixed version is not solved by the update that the rest of its package needs.
+  const fix = f.fix?.command && f.fixed_version ? { ...describeFix(f.fix), command: f.fix.command } : null;
+  return h("div", { class: "remediation" }, h("h3", { text: "Remediation" }),
+    fix ? [h("p", { class: "fix-title", text: fix.title }), copyBox(fix.command), fix.notes.map((n) => h("p", { class: "sub small", text: n }))]
+      : h("div", { class: "pre", text: f.remediation }),
+    through ? h("p", { class: "sub small", text: `Comes in through ${through}` }) : null);
+}
+
 // Finding detail body, used by both the drawer and the standalone page.
+// saveNote() saves a note that was typed but not saved; false means that it could not be saved.
 export function findingDetail(id) {
   const box = h("div", {}, loading());
+  let saveNote = async () => true;
   const load = async () => {
     try {
       const f = await api.get(`/findings/${id}`);
@@ -89,7 +132,7 @@ export function findingDetail(id) {
   function render(f) {
     const kv = (k, v) => (v === null || v === undefined || v === "" ? [] : [h("dt", { text: k }), h("dd", {}, v)]);
     let saved = { status: f.triage.status, note: f.triage.note ?? "" };
-    let saving = false;
+    let saving = null;
     const buttons = STATUSES.map((st) => h("button", { class: "btn", type: "button", text: statusLabel(st), onclick: () => save(st, statusError) }));
     const press = (status) => buttons.forEach((b, i) => b.setAttribute("aria-pressed", String(STATUSES[i] === status)));
     const statusError = h("div", { role: "alert" }), noteError = h("div", { role: "alert" });
@@ -97,21 +140,30 @@ export function findingDetail(id) {
     press(saved.status);
 
     // The pressed button changes at once. If saving fails it goes back and the reason is shown next to the control.
-    async function save(status, error) {
+    async function store(status, error, problem) {
       const text = note.value.trim();
-      const noteChanged = text !== saved.note;
-      if (saving || (status === saved.status && !noteChanged)) return;
-      saving = true;
       mount(statusError); mount(noteError); press(status);
       try {
-        await mark(f.scan_id, [f.id], status, noteChanged ? text : undefined);
+        await mark(f.scan_id, [f.id], status, { note: text === saved.note ? undefined : text });
         saved = { status, note: text };
+        return true;
       } catch (err) {
         press(saved.status);
-        mount(error, h("div", { class: "banner error", text: `Not saved. ${err.message}` }));
+        mount(error, h("div", { class: "banner error", text: `${problem} ${err.message}` }));
+        error.scrollIntoView({ block: "center" });
+        return false;
       }
-      saving = false;
     }
+    const unsaved = () => note.value.trim() !== saved.note;
+    function save(status, error, problem = "Not saved.") {
+      if (saving || (status === saved.status && !unsaved())) return saving;
+      saving = store(status, error, problem).finally(() => { saving = null; });
+      return saving;
+    }
+    saveNote = async () => {
+      if (saving && !(await saving)) return false;
+      return !unsaved() || save(saved.status, noteError, "The note is not saved, so this finding stays open.");
+    };
 
     const location = f.file_path ? f.file_path + (f.line_start ? `:${f.line_start}${f.line_end && f.line_end !== f.line_start ? "–" + f.line_end : ""}` : "") : null;
 
@@ -121,7 +173,7 @@ export function findingDetail(id) {
       h("div", { class: "row" }, severityBadge(f.severity), h("span", { class: "badge st-neutral", text: CATEGORY_LABEL[f.category] ?? f.category })),
       h("h2", { class: "detail-title", text: f.title }),
       h("p", { class: "sub mono", text: location ?? f.affected_target }),
-      h("div", { class: "remediation" }, h("h3", { text: "Remediation" }), h("div", { class: "pre", text: f.remediation })),
+      remediation(f),
       f.category === "secret"
         ? h("div", { class: "banner info", text: "Value redacted — DevGuard never stores or displays matched secrets." }) : null,
       f.description ? h("div", { class: "section" }, h("h3", { text: "Description" }), h("div", { class: "pre", text: f.description })) : null,
@@ -131,7 +183,6 @@ export function findingDetail(id) {
         kv("File", location && h("span", { class: "mono", text: location })),
         kv("Resource", f.resource),
         kv("Package", f.package_name),
-        kv("Comes in through", f.direct_parent && f.direct_parent !== f.affected_target ? h("span", { class: "mono", text: f.direct_parent }) : null),
         kv("Installed version", f.installed_version && h("span", { class: "mono", text: f.installed_version })),
         kv("Fixed version", f.category === "dependency" ? h("span", { class: "mono", text: f.fixed_version ?? "none published" }) : null),
         kv("Original rating", f.category === "secret"
@@ -149,7 +200,7 @@ export function findingDetail(id) {
     ];
   }
   load();
-  return box;
+  return { node: box, saveNote: () => saveNote() };
 }
 
 let activeDrawerClose = null;
@@ -157,6 +208,7 @@ let activeDrawerClose = null;
 // ids: the findings in the order they are listed behind the drawer, for Previous and Next.
 export function openFindingDrawer(id, ids = [id]) {
   activeDrawerClose?.();
+  moveUndoToMessage();           // the page behind the drawer cannot be reached
   const previous = document.activeElement;
   const outside = [...document.querySelectorAll("body > header, body > main, body > footer")];
   outside.forEach((el) => { el.inert = true; });
@@ -166,16 +218,29 @@ export function openFindingDrawer(id, ids = [id]) {
     backdrop.remove();
     drawer.remove();
     document.removeEventListener("keydown", onKey);
-    window.removeEventListener("hashchange", close);
+    window.removeEventListener("hashchange", leave);
     if (previous?.isConnected) previous.focus?.();
   };
   activeDrawerClose = close;
-  const onKey = (ev) => { if (ev.key === "Escape") close(); };
-  const backdrop = h("div", { class: "drawer-backdrop", onclick: close });
-  const closeBtn = h("button", { class: "btn small", type: "button", onclick: close, text: "Close" });
-  const asPage = h("a", { class: "small", onclick: close, text: "Open as page" });
+  // Every way out saves a typed note first. If that fails, the drawer stays open and says why.
+  let detail = null, leaving = false;
+  const leaveTo = async (then) => {
+    if (leaving) return;
+    leaving = true;
+    const saved = await detail.saveNote();
+    leaving = false;
+    if (saved && drawer.isConnected) then();
+  };
+  const leave = () => leaveTo(close);
+  const onKey = (ev) => { if (ev.key === "Escape") leave(); };
+  const backdrop = h("div", { class: "drawer-backdrop", onclick: leave });
+  const closeBtn = h("button", { class: "btn small", type: "button", onclick: leave, text: "Close" });
+  const asPage = h("a", { class: "small", text: "Open as page", onclick: (ev) => {
+    ev.preventDefault();
+    leaveTo(() => { close(); navigate(`/findings/${ids[at]}`); });
+  } });
   let at = ids.indexOf(id);
-  const step = (text, by) => h("button", { class: "btn small", type: "button", text, onclick: () => { at += by; show(); } });
+  const step = (text, by) => h("button", { class: "btn small", type: "button", text, onclick: () => leaveTo(() => { at += by; show(); }) });
   const back = step("Previous", -1), next = step("Next", 1);
   const body = h("div", {});
   const show = () => {
@@ -184,7 +249,8 @@ export function openFindingDrawer(id, ids = [id]) {
     next.disabled = at >= ids.length - 1;
     if (other && (other === back ? next : back).disabled) other.focus();   // a disabled button would lose the focus
     asPage.setAttribute("href", `#/findings/${ids[at]}`);
-    mount(body, findingDetail(ids[at]));
+    detail = findingDetail(ids[at]);
+    mount(body, detail.node);
     drawer.scrollTop = 0;
   };
   // Not aria-modal: the page behind is inert, but the Undo message must stay reachable.
@@ -193,7 +259,7 @@ export function openFindingDrawer(id, ids = [id]) {
   show();
   document.getElementById("toast").before(backdrop, drawer);
   document.addEventListener("keydown", onKey);
-  window.addEventListener("hashchange", close, { once: true });
+  window.addEventListener("hashchange", leave);
   closeBtn.focus();
   return close;
 }

@@ -136,3 +136,25 @@ def test_risk_is_explained_by_its_parts(client, tools, project):
     client.put(f"/api/findings/{f[1]['id']}/triage", json={"status": "acknowledged"})     # still counts
     after = client.get(f"/api/scans/{s['id']}").json()
     assert total(after) == after["risk_score"] < s["risk_score"]
+
+
+def test_a_dependency_finding_carries_the_same_fix_as_the_list(client, tools, project):
+    s = run_scan(client, project)
+    detail = lambda fid: client.get(f"/api/findings/{fid}").json()
+    fixes = {a["package"]: a for a in actions_of(client, s["id"])["items"] if a["category"] == "dependency"}
+    qs = next(f for f in client.get(f"/api/scans/{s['id']}/findings?category=dependency").json()["items"]
+              if f["package_name"] == "qs")
+    assert detail(qs["id"])["fix"] == fixes["express"] and qs["direct_parent"] == "express@4.16.0"
+    assert all(detail(i)["fix"] == a for a in fixes.values() for i in a["finding_ids"])
+
+    # A marked finding is in no list any more, but it still says what would fix it.
+    client.put(f"/api/findings/{qs['id']}/triage", json={"status": "false_positive"})
+    assert qs["id"] not in [i for a in actions_of(client, s["id"])["items"] for i in a["finding_ids"]]
+    assert detail(qs["id"])["fix"]["command"] == fixes["express"]["command"]
+
+
+def test_secrets_and_settings_carry_no_package_fix(client, tools, project):
+    s = run_scan(client, project)
+    for category in ("secret", "config"):
+        f = client.get(f"/api/scans/{s['id']}/findings?category={category}").json()["items"][0]
+        assert client.get(f"/api/findings/{f['id']}").json()["fix"] is None

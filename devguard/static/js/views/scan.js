@@ -5,7 +5,7 @@ import { navigate, parseHash, setQuery } from "../router.js";
 import { categoryCards, findingDetail, notChecked, riskCard } from "./components.js";
 import { findingsPanel } from "./findings.js";
 import { fixList } from "./fixlist.js";
-import { onTriage } from "./triage.js";
+import { moveUndoToMessage, onTriage } from "./triage.js";
 
 const VIEWS = ["fix", "all", "details"];
 const busy = (s) => s.status === "queued" || s.status === "running";
@@ -82,7 +82,7 @@ export async function scanDetail(root, ctx) {
   const id = ctx.params[0];
   let scan = null, actions = null, diff = null, timer = null;
   let view = VIEWS.includes(ctx.query.get("view")) ? ctx.query.get("view") : "fix";
-  const opened = new Set();
+  const opened = new Set(), held = new Set();
   const top = h("div", {}), error = h("div", { role: "alert" }), result = h("div", {}), tabs = h("div", {}), panel = h("div", { class: "section" });
 
   let request = 0;
@@ -98,7 +98,7 @@ export async function scanDetail(root, ctx) {
     return true;
   }
 
-  onTriage(ctx.alive, async () => {
+  onTriage(ctx.alive, async ({ inRow }) => {
     try {
       if (!(await load()) || !ctx.alive() || busy(scan)) return;     // poll() draws a running scan
     } catch (err) {
@@ -107,8 +107,11 @@ export async function scanDetail(root, ctx) {
     }
     mount(error);
     renderResult();
-    if (view !== "all") renderPanel();     // the findings table refreshes itself
+    // The findings table refreshes itself. A change made in the fix list updates the numbers, but no row moves yet.
+    if (view !== "all" && !(inRow && held.size)) renderPanel();
   });
+  const settle = () => { if (view === "fix" && held.size) renderPanel(); };
+  document.addEventListener("triage-settled", settle);
 
   function renderTop() {
     const again = h("button", { class: "btn primary", type: "button", text: "Scan again", onclick: async () => {
@@ -155,7 +158,9 @@ export async function scanDetail(root, ctx) {
   }
 
   function renderPanel() {
-    if (view === "fix") mount(panel, fixList(scan, actions, opened));
+    moveUndoToMessage();
+    held.clear();
+    if (view === "fix") mount(panel, fixList(scan, actions, opened, held));
     else if (view === "all") mount(panel, findingsPanel(scan, parseHash().query));
     else mount(panel, progressPanel(scan),
       h("div", { class: "grid grid-3 section" }, riskCard(scan.summary), categoryCards(scan.summary)),
@@ -186,7 +191,7 @@ export async function scanDetail(root, ctx) {
   mount(root, top, error, result, tabs, panel);
   render();
   if (busy(scan)) timer = setTimeout(poll, 1000);
-  return () => clearTimeout(timer);
+  return () => { clearTimeout(timer); document.removeEventListener("triage-settled", settle); };
 }
 
 export async function findingPage(root, ctx) {
@@ -194,5 +199,5 @@ export async function findingPage(root, ctx) {
   mount(root,
     h("div", { class: "page-head" }, h("div", {}, h("h1", { text: "Finding detail" }),
       h("p", { class: "sub" }, h("a", { href: `#/scans/${f.scan_id}`, text: `← Back to scan #${f.scan_id}` })))),
-    h("div", { class: "card" }, findingDetail(f.id)));
+    h("div", { class: "card" }, findingDetail(f.id).node));
 }
