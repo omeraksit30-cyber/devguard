@@ -323,7 +323,7 @@ def test_browser_real_mouse_downloads_and_docs():
             })()""")
             cdp.real_type("#triage-note", "real mouse triage test")
             cdp.real_click('.drawer button[type="submit"]', "Save")
-            cdp.wait_for("document.querySelector('.drawer [role=\"status\"]')?.textContent === 'Saved.'")
+            cdp.wait_for("document.querySelector('.drawer form [role=\"status\"]')?.textContent === 'Saved.'")
 
             cdp.real_key("Escape", "Escape", 27)
             cdp.wait_for("!document.querySelector('.drawer')")
@@ -341,7 +341,7 @@ def test_browser_real_mouse_downloads_and_docs():
             })()""")
             cdp.real_type("#triage-note", "")
             cdp.real_click('.drawer button[type="submit"]', "Save")
-            cdp.wait_for("document.querySelector('.drawer [role=\"status\"]')?.textContent === 'Saved.'")
+            cdp.wait_for("document.querySelector('.drawer form [role=\"status\"]')?.textContent === 'Saved.'")
             cdp.real_click('.drawer a[href="#/scans/2"]')
             cdp.wait_for("document.querySelector('.scan-meta')?.textContent?.startsWith('Scan #2 ')")
             assert not cdp.eval("Boolean(document.querySelector('.drawer'))")
@@ -913,6 +913,7 @@ def test_browser_fix_list_leads_the_result():
 
         cdp.real_click(".fix summary", "Show findings")
         cdp.wait_for("document.querySelectorAll('.fix:first-child .fix-findings li').length === 2")
+        assert cdp.eval("[...document.querySelectorAll('.fix-findings .badge')].every(b => b.offsetHeight < 30 && b.offsetWidth < 110)")
         cdp.real_click(".fix:first-child .fix-findings button")
         cdp.wait_for("Boolean(document.querySelector('.drawer h2'))")
         cdp.real_key("Escape", "Escape", 27)

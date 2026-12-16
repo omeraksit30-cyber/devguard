@@ -140,6 +140,7 @@ summary + .projects { margin-top: 10px; }
 .fix-body { display: grid; gap: 8px; min-width: 0; } .fix-body h3 { margin: 0; font-size: var(--fs-h2); overflow-wrap: anywhere; }
 .fix-body summary { color: var(--link); font-weight: 400; }
 .fix-findings { margin-top: 8px; } .fix-findings li { display: grid; grid-template-columns: 110px minmax(0, 1fr); gap: 4px 12px; padding: 8px 0; border-top: 1px solid var(--border); }
+.fix-findings .badge { justify-self: start; align-self: start; }
 .fix-findings .finding-id { white-space: normal; }
 .banner p { margin-bottom: 6px; }
 .trend { margin-bottom: 24px; } .trend .chart { max-width: 720px; }
