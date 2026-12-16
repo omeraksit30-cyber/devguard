@@ -1176,3 +1176,152 @@ def test_browser_an_unsaved_note_is_saved_before_the_finding_is_left():
         cdp.real_click(".drawer-head button", "Close")
         cdp.wait_for("!document.querySelector('.drawer')")
         assert sorted(notes()) == ["three", "two"]
+
+
+# ------------------------------------------------------------------ fixes before the user sessions
+
+LIST_LINE = "document.querySelector('section[aria-label=\"Findings\"] p[role=\"status\"]')?.textContent"
+TAB_TEXTS = "[...document.querySelectorAll('{} [role=\"tab\"]')].map(b => b.textContent)"
+SINCE = "document.querySelector('.since')?.textContent"
+
+
+def mark_env_example(conn, target, only=2):
+    """The findings of .env.example are stored as false alarms; `only` limits how many."""
+    from devguard import db
+
+    rows = [f for f in db.get_findings(conn, 1) if f["file_path"] == ".env.example"]
+    assert len(rows) == 2
+    for f in rows[:only]:
+        db.set_triage(conn, target, f["fingerprint"], "false_positive", None)
+
+
+@pytest.mark.integration
+@pytest.mark.parametrize("theme", ["light", "dark"])
+def test_browser_a_marked_row_looks_done_until_it_is_undone(theme):
+    def seed(conn):
+        seed_recorded(conn, "/srv/shop-api")
+        seed_recorded(conn, "/srv/shop-api")                     # with a "Since scan" line above the list
+
+    look = f"""(() => {{
+        const rgb = (c) => c.match(/[\\d.]+/g).slice(0, 3).map(Number);
+        const light = (c) => {{ const [r, g, b] = rgb(c).map(v => v / 255).map(v => v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4);
+            return 0.2126 * r + 0.7152 * g + 0.0722 * b; }};
+        const contrast = (a, b) => {{ const [x, y] = [light(a), light(b)].sort((p, q) => q - p); return (x + 0.05) / (y + 0.05); }};
+        const row = {ENV_ROW}, css = (q) => getComputedStyle(row.querySelector(q)), page = getComputedStyle(document.body).backgroundColor;
+        const title = css('h3').color, badge = css('.badge');
+        const places = [...document.querySelectorAll('.fix')].flatMap(li => [li, ...li.querySelectorAll('h3, .badge, .mark, summary, .fix-count')])
+            .map(e => {{ const r = e.getBoundingClientRect(); return [r.left + scrollX, r.top + scrollY, r.width, r.height].map(Math.round).join(); }});
+        return {{ title, badge: [badge.color, badge.backgroundColor], muted: css('.fix-count').color,
+            contrast: Math.min(contrast(title, page), contrast(badge.color, badge.backgroundColor)), places,
+            others: [...document.querySelectorAll('.fix')].filter(x => x !== row).map(x => [getComputedStyle(x.querySelector('h3')).color,
+                getComputedStyle(x.querySelector('.badge')).color].join()) }}; }})()"""
+    with open_app(seed, width=1280, height=800) as (cdp, base):
+        go(cdp, base, "/scans/2", f"{FIXES} === 7")
+        cdp.eval(f"document.documentElement.dataset.theme = '{theme}'")
+        before = cdp.eval(look)
+        assert before["title"] != before["muted"]
+
+        cdp.real_click('.fix button[aria-label$=".env.example"]', "Mark both as false alarms")
+        cdp.wait_for(f"{HEADLINE}.startsWith('6 fixes') && {ROW_UNDO}")
+        marked = cdp.eval(look)
+        assert marked["title"] == marked["muted"] and marked["badge"][0] == marked["muted"]
+        assert marked["badge"] != before["badge"] and marked["contrast"] >= 4.5
+        assert marked["others"] == before["others"]
+        assert marked["places"] == before["places"]
+        assert cdp.eval("""(() => { const b = [...document.querySelectorAll('.fix button')].find(x => x.textContent === 'Undo'), c = getComputedStyle(b);
+            return c.opacity === '1' && c.visibility === 'visible' && c.color === getComputedStyle(document.body).color; })()""")
+
+        cdp.real_click(".fix button", "Undo")
+        cdp.wait_for(f"{HEADLINE}.startsWith('7 fixes') && !({ROW_UNDO})")
+        assert cdp.eval(look) == before
+
+
+@pytest.mark.integration
+def test_browser_the_numbers_of_findings_agree_when_some_are_false_alarms():
+    def seed(conn):
+        seed_recorded(conn, "/srv/shop-api")
+        seed_recorded(conn, "/srv/shop-api")
+
+    top, inner = TAB_TEXTS.format('[aria-label="Result"]'), TAB_TEXTS.format('[aria-label="Category"]')
+    with open_app(seed) as (cdp, base):
+        go(cdp, base, "/scans/2?view=all", f"{LIST_LINE} === 'Showing 49 of 49'")
+        assert cdp.eval(SINCE) == "Since scan #1: 0 resolved, 0 new, 49 still there. See the details"
+        assert cdp.eval(top)[1] == "All findings49"
+        plain = cdp.eval(inner)
+        assert plain[0] == "All49" and plain[2] == "Secrets4"
+
+        cdp.real_click('button[role="tab"]', "Fix list")
+        cdp.wait_for(f"{FIXES} === 7")
+        cdp.real_click('.fix button[aria-label$=".env.example"]', "Mark both as false alarms")
+        cdp.wait_for(f"{SINCE} === 'Since scan #1: 0 resolved, 0 new, 49 still there (2 marked as false alarms). See the details'")
+        assert cdp.eval(top)[1] == "All findings47"
+        cdp.real_click('button[role="tab"]', "All findings")
+        cdp.wait_for(f"{LIST_LINE} === 'Showing 47 of 47. 2 false alarms hidden.'")
+        assert cdp.eval("document.querySelectorAll('tbody button.linklike').length") == 47
+        assert cdp.eval(inner) == ["All47", plain[1], "Secrets2", plain[3]]
+
+        cdp.real_click('button[role="tab"]', "Secrets")
+        cdp.wait_for(f"{LIST_LINE} === 'Showing 2 of 2. 2 false alarms hidden.'")
+        cdp.real_click('button[role="tab"]', "Dependencies")     # none of these is a false alarm
+        cdp.wait_for(f"/^Showing (\\d+) of \\1$/.test({LIST_LINE})")
+        cdp.real_click("[aria-label=\"Category\"] button", "All")
+        cdp.wait_for(f"{LIST_LINE} === 'Showing 47 of 47. 2 false alarms hidden.'")
+        cdp.real_click("label", "Show false alarms")
+        cdp.wait_for(f"{LIST_LINE} === 'Showing 49 of 49'")
+
+    with open_app(lambda conn: (seed(conn), mark_env_example(conn, "/srv/shop-api", only=1))) as (cdp, base):
+        go(cdp, base, "/scans/2?view=all", f"{LIST_LINE} === 'Showing 48 of 48. 1 false alarm hidden.'")
+        assert "49 still there (1 marked as false alarm)." in cdp.eval(SINCE)
+
+
+@pytest.mark.integration
+@pytest.mark.parametrize("language", ["tr-TR", "en-US"])
+def test_browser_dates_are_english_in_every_browser_language(language):
+    from devguard import db
+
+    def seed(conn):
+        db.update_scan(conn, seed_scan(conn, "/srv/shop-api"), started_at="2026-08-05T14:20:00.000Z")
+
+    with open_app(seed) as (cdp, base):
+        cdp.call("Emulation.setTimezoneOverride", timezoneId="UTC")
+        cdp.call("Emulation.setLocaleOverride", locale=language)
+        go(cdp, base, "/scans/1", "Boolean(document.querySelector('.scan-meta'))")
+        # The browser itself would write this date in its own way.
+        own = cdp.eval("new Date('2026-08-05T14:20:00Z').toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })")
+        assert own != "5 Aug 2026, 14:20"
+        assert "5 Aug 2026, 14:20" in cdp.eval("document.querySelector('.scan-meta').textContent")
+        go(cdp, base, "/", "Boolean(document.querySelector('.project'))")
+        assert "Scanned 5 Aug 2026, 14:20" in cdp.eval(APP_TEXT)
+        # "today" with the 24-hour clock.
+        when = cdp.eval("""import('/static/js/dom.js').then(m => { const d = new Date(); d.setHours(14, 20, 0, 0); return m.fmtWhen(d.toISOString()); })""")
+        assert when == "today 14:20"
+
+
+@pytest.mark.integration
+def test_browser_compare_opens_the_first_list_that_is_not_empty():
+    def seed(conn):
+        for scan in (1, 2, 3, 4):                                # the secrets are gone in 2 and 3, and back in 4
+            assert seed_recorded(conn, "/srv/shop-api") == scan
+            if scan in (2, 3):
+                conn.execute("DELETE FROM findings WHERE scan_id=? AND category='secret'", (scan,))
+        seed_scan(conn, "/srv/empty")
+        seed_scan(conn, "/srv/empty")
+
+    active = "document.querySelector('[role=\"tab\"][aria-selected=\"true\"]')?.textContent"
+    with open_app(seed) as (cdp, base):
+        for base_id, head_id, tab, expected in (
+                (3, 4, "", "New4"), (1, 2, "", "Resolved4"), (2, 3, "", "Persistent45"), (5, 6, "", "New0"),
+                (2, 3, "&tab=new", "New0"), (3, 4, "&tab=persistent", "Persistent45"), (1, 2, "&tab=other", "Resolved4")):
+            go(cdp, base, f"/compare?base={base_id}&head={head_id}{tab}", f"Boolean({active})")
+            assert cdp.eval(active) == expected, (base_id, head_id, tab)
+            assert cdp.eval("document.querySelectorAll('tbody button.linklike').length") == int("".join(filter(str.isdigit, expected)))
+
+        # The choice is made once: marking a finding keeps the list that is open.
+        go(cdp, base, "/compare?base=1&head=2", f"{active} === 'Resolved4'")
+        cdp.real_click('button[role="tab"]', "Persistent")
+        cdp.wait_for(f"{active} === 'Persistent45'")
+        cdp.real_click("tbody button.linklike")
+        cdp.wait_for(f"{PRESSED} === 'Open'")
+        cdp.real_click(".statuses button", "False alarm")
+        cdp.wait_for("document.querySelectorAll('tbody tr.fp').length === 1")
+        assert cdp.eval(active) == "Persistent45"

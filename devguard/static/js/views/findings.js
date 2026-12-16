@@ -2,7 +2,7 @@
 import { api, qs } from "../api.js";
 import { CATEGORIES, CATEGORY_LABEL, SEVERITIES, errorBox, h, loading, mount, statusBadge, statusLabel } from "../dom.js";
 import { setQuery } from "../router.js";
-import { findingsTable, openFindingDrawer } from "./components.js";
+import { count, findingsTable, openFindingDrawer } from "./components.js";
 import { STATUSES, onTriage } from "./triage.js";
 
 const PAGE = 100;
@@ -21,10 +21,11 @@ export function findingsPanel(scan, query) {
   const tabs = h("div", { class: "tabs", role: "tablist", "aria-label": "Category" });
   let seq = 0;
   let items = [];
+  let hidden = 0;            // false alarms that match the filters but are not listed
+  let falseAlarms = null;    // all false alarms of the scan: the tabs count what the default list shows
 
-  const load = (offset, limit) => api.get(`/scans/${scan.id}/findings` + qs({
-    category: state.category, severity: state.severity, q: state.q,
-    triage: state.triage || (state.fp ? "all" : ""), sort: state.group ? "category" : "severity", offset, limit,
+  const load = (offset, limit, status = state.triage || (state.fp ? "all" : "")) => api.get(`/scans/${scan.id}/findings` + qs({
+    category: state.category, severity: state.severity, q: state.q, triage: status, sort: state.group ? "category" : "severity", offset, limit,
   }));
 
   // keepRows: after a triage change, list as many rows as before instead of jumping back to the first page.
@@ -35,9 +36,15 @@ export function findingsPanel(scan, query) {
     clear.hidden = !(state.category || state.severity.length || state.triage || state.fp || state.q);
     const mine = ++seq;
     try {
-      const data = await load(0, keepRows ? Math.min(Math.max(PAGE, items.length), MAX_LIMIT) : PAGE);
+      const [data, marked, left] = await Promise.all([
+        load(0, keepRows ? Math.min(Math.max(PAGE, items.length), MAX_LIMIT) : PAGE),
+        api.get(`/scans/${scan.id}/findings` + qs({ triage: "false_positive", limit: MAX_LIMIT })),
+        state.triage || state.fp ? null : load(0, 1, "false_positive")]);
       if (mine !== seq) return;
       items = data.items;
+      hidden = left?.total ?? 0;
+      falseAlarms = marked;
+      renderCounts();
       renderTable(data.total);
     } catch (err) { if (mine === seq) mount(body, errorBox(err, () => refresh())); }
   }
@@ -57,7 +64,8 @@ export function findingsPanel(scan, query) {
       } catch (err) { if (mine === seq) { mount(error, errorBox(err)); more.disabled = false; } }
     } }) : null;
     mount(body,
-      h("p", { class: "small muted", role: "status", text: total ? `Showing ${items.length} of ${total}` : "Showing 0 findings" }),
+      h("p", { class: "small muted", role: "status", text: (total ? `Showing ${items.length} of ${total}` : "Showing 0 findings")
+        + (hidden ? `. ${count(hidden, "false alarm")} hidden.` : "") }),
       findingsTable(items, {
         group: state.group, partial: items.length < total,
         onOpen: (f, ids) => openFindingDrawer(f.id, ids),
@@ -71,11 +79,21 @@ export function findingsPanel(scan, query) {
   function renderTabs() {
     const tab = (value, label, extra) => h("button", { class: "tab", type: "button", role: "tab", "aria-selected": String(state.category === value),
       onclick: () => { state.category = value; refresh(); } }, label, extra);
-    mount(tabs, tab("", "All", h("span", { class: "count", text: String(scan.summary.total) })),
+    mount(tabs, tab("", "All", h("span", { class: "count", "data-count": "" })),
       CATEGORIES.map((c) => {
         const e = scan.summary.by_category[c];
-        return tab(c, CATEGORY_LABEL[c], e.status === "success" ? h("span", { class: "count", text: String(e.count) }) : statusBadge(e.status));
+        return tab(c, CATEGORY_LABEL[c], e.status === "success" ? h("span", { class: "count", "data-count": c }) : statusBadge(e.status));
       }));
+    renderCounts();
+  }
+
+  function renderCounts() {
+    tabs.querySelectorAll("[data-count]").forEach((el) => {
+      const c = el.dataset.count;
+      const all = c ? scan.summary.by_category[c].count : scan.summary.total;
+      const marked = c ? falseAlarms?.items.filter((f) => f.category === c).length : falseAlarms?.total ?? scan.summary.false_positives;
+      el.textContent = String(all - (marked ?? 0));
+    });
   }
 
   let timer;

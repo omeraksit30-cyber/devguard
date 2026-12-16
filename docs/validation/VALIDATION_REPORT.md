@@ -14,6 +14,7 @@ The tests and audits in [docs/audit/](../audit/) ask whether DevGuard works as s
 - **Participants:** developers outside the project team, 3–5 planned for v2. Number, roles and experience: No data yet.
 - **Session:** five tasks on a prepared, isolated copy (`scripts/study_setup.py`), thinking aloud, one hint at most, then the SUS questionnaire (SUS-TR).
 - **Tested commits:** No data yet.
+- **Rehearsal before the sessions:** one run simulated by an AI (P98). It is not a participant and is not counted in any result. It led to four small fixes: a marked row looks done while Undo is shown, the numbers of findings agree when some are false alarms, dates are always in English, and Compare opens the first list that is not empty.
 - **Analysis:** `scripts/validation_report.py` checks the entered data and writes `docs/validation/RESULTS.md`. Raw session files stay out of the public repository.
 
 ## 3. Results of the user test (v2)

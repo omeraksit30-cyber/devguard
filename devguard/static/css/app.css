@@ -194,7 +194,11 @@ td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
 .drawer { padding-bottom: 88px; }  /* room for the Undo message on narrow screens */
 .statuses { margin-bottom: 8px; }
 .mark { display: inline-grid; align-items: center; } .mark > * { grid-area: 1 / 1; }
-.is-marked .mark button { visibility: hidden; } .marked { font-weight: 600; font-size: var(--fs-small); }
+.is-marked .mark button { visibility: hidden; }
+/* A marked row looks done while its Undo is shown. Only colours change, so nothing moves. */
+.fix.is-marked :is(h3, summary, .linklike) { color: var(--muted); }
+.fix.is-marked .badge { color: var(--muted); background: var(--surface-2); }
+.marked { font-weight: 600; font-size: var(--fs-small); }
 .fix-title { font-weight: 600; } .remediation .sub { margin-top: 8px; }
 .statuses .btn[aria-pressed="true"] { background: var(--primary); border-color: var(--primary); color: var(--primary-text); }
 .detail-title { margin: 12px 0 4px; overflow-wrap: anywhere; }

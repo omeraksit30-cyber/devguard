@@ -45,15 +45,16 @@ export const riskLevelLabel = (lvl) => (lvl ? cap(lvl) : "—");
 export const isIncomplete = (scan) => scan.incomplete ?? ["partial", "failed"].includes(scan.status);
 export const riskText = (score, incomplete) => (score === null || score === undefined || (incomplete && score === 0) ? "—" : String(score));
 
+// Dates are written the same way in every browser language, like the rest of the interface.
 export function fmtTime(iso) {
   if (!iso) return "—";
   const d = new Date(iso);
-  return Number.isNaN(d.getTime()) ? "—" : d.toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
+  return Number.isNaN(d.getTime()) ? "—" : d.toLocaleString("en-GB", { dateStyle: "medium", timeStyle: "short" });
 }
 // "today 14:20", otherwise the full date.
 export function fmtWhen(iso) {
   const d = new Date(iso);
-  return d.toDateString() === new Date().toDateString() ? `today ${d.toLocaleTimeString(undefined, { timeStyle: "short" })}` : fmtTime(iso);
+  return d.toDateString() === new Date().toDateString() ? `today ${d.toLocaleTimeString("en-GB", { timeStyle: "short" })}` : fmtTime(iso);
 }
 export const fmtDuration = (ms) => (ms === null || ms === undefined ? "—" : ms < 1000 ? `${ms} ms` : `${(ms / 1000).toFixed(1)} s`);
 export const baseName = (p) => (p || "").split(/[\\/]/).filter(Boolean).pop() || p;  // "/" or Windows "\\"

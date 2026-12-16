@@ -70,10 +70,11 @@ function sinceLine(diff) {
   const to = `#/compare${qs({ base: diff.base.id, head: diff.head.id })}`;
   const left = diff.categories.filter((c) => !c.comparable).map((c) => CATEGORY_LABEL[c.category].toLowerCase());
   const { resolved, new: added, persistent } = diff.totals;
+  const marked = diff.persistent.filter((f) => f.triage_status === "false_positive").length;
   return h("p", { class: "since" }, `Since scan #${diff.base.id}: `,
     left.length === diff.categories.length ? "nothing could be compared. " : [
       h("span", { class: resolved ? "delta-down" : null, text: `${resolved} resolved` }), ", ",
-      h("span", { class: added ? "delta-up" : null, text: `${added} new` }), `, ${persistent} still there. `,
+      h("span", { class: added ? "delta-up" : null, text: `${added} new` }), `, ${persistent} still there${marked ? ` (${marked} marked as ${marked === 1 ? "false alarm" : "false alarms"})` : ""}. `,
       left.length ? `${sentence(listed(left))} could not be compared. ` : ""],
     h("a", { href: to, text: "See the details" }));
 }
@@ -154,7 +155,7 @@ export async function scanDetail(root, ctx) {
       onclick: () => { view = key; setQuery({ view: key === "fix" ? "" : key }); renderResult(); renderPanel(); tabs.querySelector?.('[aria-selected="true"]')?.focus(); } },
       label, n === undefined ? null : h("span", { class: "count", text: String(n) }));
     mount(tabs, h("div", { class: "tabs section", role: "tablist", "aria-label": "Result" }, tab("fix", "Fix list", actions.items.length),
-      tab("all", "All findings", scan.summary.total), tab("details", "Scan details")));
+      tab("all", "All findings", scan.summary.total - scan.summary.false_positives), tab("details", "Scan details")));
   }
 
   function renderPanel() {

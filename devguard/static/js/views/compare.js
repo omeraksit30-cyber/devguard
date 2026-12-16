@@ -4,6 +4,7 @@ import { navigate } from "../router.js";
 import { findingsTable, openFindingDrawer } from "./components.js";
 import { onTriage } from "./triage.js";
 
+const LISTS = ["new", "resolved", "persistent"];
 const SCAN_TWICE = "Scan the same project twice to compare";
 
 export async function compare(root, ctx) {
@@ -42,7 +43,7 @@ export async function compare(root, ctx) {
     return;
   }
   if (base === headId) { mount(out, h("div", { class: "banner info", text: "Choose two different scans to compare." })); return; }
-  let active = ctx.query.get("tab") || "new";
+  let active = LISTS.find((k) => k === ctx.query.get("tab"));   // otherwise the first list with findings, see draw()
   const refresh = async () => {
     try {
       const r = await api.get("/compare" + qs({ base, head: headId }));
@@ -53,13 +54,14 @@ export async function compare(root, ctx) {
   await refresh();
 
   function draw(r) {
+    active ??= LISTS.find((k) => r.totals[k]) ?? "new";
     const d = r.risk.delta;
     const incompleteScans = [r.base, r.head].filter(isIncomplete);
     const stat = (label, value, cls) => h("div", { class: "card" }, h("div", { class: "stat-label", text: label }), h("div", { class: "stat " + (cls || ""), text: String(value) }));
     const tabBox = h("div", {});
     const tabs = h("div", { class: "tabs", role: "tablist", "aria-label": "Comparison result categories" });
     const renderTabs = () => {
-      mount(tabs, ["new", "resolved", "persistent"].map((k) => h("button", { class: "tab", type: "button", role: "tab", "aria-selected": String(active === k),
+      mount(tabs, LISTS.map((k) => h("button", { class: "tab", type: "button", role: "tab", "aria-selected": String(active === k),
         onclick: () => { active = k; renderTabs(); } }, k.charAt(0).toUpperCase() + k.slice(1), h("span", { class: "count", text: String(r.totals[k]) }))));
       mount(tabBox, findingsTable(r[active], { group: true, onOpen: (f, ids) => openFindingDrawer(f.id, ids),
         emptyText: `No ${active} findings in the comparable categories.` }));

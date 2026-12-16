@@ -60,7 +60,7 @@ export function fixList(scan, actions, opened, held) {
     const row = {
       get isConnected() { return line.isConnected; },
       done() {
-        line.classList.add("is-marked");
+        line.closest(".fix")?.classList.add("is-marked");
         mount(done, "Marked as false alarm");
       },
       offer(undoButton, problem) {
@@ -69,7 +69,7 @@ export function fixList(scan, actions, opened, held) {
       },
       reset() {
         held.delete(a.key);
-        line.classList.remove("is-marked");
+        line.closest(".fix")?.classList.remove("is-marked");
         button.disabled = false;
         mount(done); mount(undo); mount(error);
       },
