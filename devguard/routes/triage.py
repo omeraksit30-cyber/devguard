@@ -6,8 +6,8 @@ from fastapi import APIRouter, Depends
 
 from .. import db
 from ..db import recompute_risk
-from ..models import ApiError, TriageUpdate
-from . import get_conn
+from ..models import ApiError, BulkTriageUpdate, TriageUpdate
+from . import get_conn, require_scan
 
 router = APIRouter(prefix="/api")
 
@@ -25,3 +25,16 @@ def set_triage(finding_id: int, body: TriageUpdate, conn: sqlite3.Connection = D
     latest = db.latest_scan_id_for_target(conn, scan["target_path"])
     score = recompute_risk(conn, latest) if latest is not None else None
     return {"finding_id": finding_id, "triage": triage, "latest_scan_id": latest, "risk_score": score}
+
+
+@router.put("/scans/{scan_id}/triage")
+def set_triage_many(scan_id: int, body: BulkTriageUpdate, conn: sqlite3.Connection = Depends(get_conn)):
+    """Mark several findings of one scan at once. `previous` is what an undo has to send back."""
+    scan = require_scan(conn, scan_id)
+    previous = db.set_triage_many(conn, scan, body.finding_ids, body.status, (body.note or "").strip() or None,
+                                  keep_note="note" not in body.model_fields_set)
+    if previous is None:
+        raise ApiError(400, "finding_not_in_scan", f"Some of these findings are not in scan #{scan_id}. Nothing was changed.")
+    latest = db.latest_scan_id_for_target(conn, scan["target_path"])
+    return {"updated": len(previous), "previous": previous,
+            "risk_score": recompute_risk(conn, latest) if latest is not None else None}

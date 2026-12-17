@@ -5,7 +5,8 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="color-scheme" content="light dark">
   <title>DevGuard</title>
-  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath fill='%232f55d4' d='M12 1L22 5v8c0 5.5-4.3 9.7-10 10-5.7-.3-10-4.5-10-10V5l10-4z'/%3E%3C/svg%3E">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath fill='%2322314a' d='M12 1L22 5v8c0 5.5-4.3 9.7-10 10-5.7-.3-10-4.5-10-10V5l10-4z'/%3E%3C/svg%3E">
+  <script src="/static/js/theme.js"></script>
   <link rel="stylesheet" href="/static/css/app.css">
   <script type="module" src="/static/js/main.js"></script>
 </head>
@@ -14,15 +15,23 @@
   <header class="topbar">
     <a class="brand" href="#/"><span class="brand-mark" aria-hidden="true"></span>DevGuard</a>
     <nav aria-label="Main">
-      <a href="#/" data-nav="dashboard">Dashboard</a>
-      <a href="#/scans/new" data-nav="new">New scan</a>
+      <a href="#/" data-nav="projects">Projects</a>
       <a href="#/history" data-nav="history">History</a>
       <a href="#/compare" data-nav="compare">Compare</a>
-      <a href="#/evaluation" data-nav="evaluation">Evaluation</a>
+      <a class="nav-side" href="#/evaluation" data-nav="evaluation">Evaluation</a>
+      <a class="nav-new" href="#/scans/new" data-nav="new">New scan</a>
     </nav>
+    <label class="theme" for="theme">Theme
+      <select id="theme" autocomplete="off">
+        <option value="light">Light</option>
+        <option value="dark">Dark</option>
+        <option value="system">System</option>
+      </select>
+    </label>
   </header>
   <main id="app" tabindex="-1"><p class="state">Loading…</p></main>
   <noscript><p class="state">DevGuard needs JavaScript to display scan results.</p></noscript>
   <footer class="disclaimer">DevGuard reports scanner observations, not proof that an application is secure.</footer>
+  <div id="toast" role="status"></div>
 </body>
 </html>

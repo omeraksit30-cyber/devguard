@@ -10,7 +10,7 @@ from typing import Any, Iterable, Iterator
 
 from .engine.compare import compare_scans
 from .engine.normalize import sort_findings
-from .engine.risk import risk_level, risk_score
+from .engine.risk import WEIGHTS, risk_level, risk_score
 from .models import CATEGORIES, INCOMPLETE_RUN_STATUSES, SCANNER_CATEGORY, SEVERITY_ORDER
 
 SCHEMA = """
@@ -89,13 +89,20 @@ CREATE TABLE IF NOT EXISTS evaluation_runs (
   fixed_scan_id      INTEGER REFERENCES scans(id) ON DELETE SET NULL,
   results_json TEXT
 );
+
+CREATE TABLE IF NOT EXISTS projects (
+  id            INTEGER PRIMARY KEY AUTOINCREMENT,
+  path          TEXT NOT NULL UNIQUE,
+  name          TEXT NOT NULL,
+  authorized_at TEXT NOT NULL
+);
 """
 
 FINDING_COLUMNS = (
     "scan_id", "scanner", "category", "rule_or_vulnerability_id", "title", "severity",
     "original_severity", "affected_target", "file_path", "package_name", "installed_version",
     "fixed_version", "line_start", "line_end", "resource", "description", "remediation",
-    "reference_url", "fingerprint", "first_seen", "occurrences",
+    "reference_url", "fingerprint", "first_seen", "occurrences", "direct_parent",
 )
 
 
@@ -133,12 +140,19 @@ def transaction(conn: sqlite3.Connection) -> Iterator[sqlite3.Connection]:
         conn.execute("COMMIT")
 
 
+def _add_column(conn: sqlite3.Connection, table: str, column: str, kind: str) -> None:
+    """Upgrade a database made by an earlier version; existing rows get NULL."""
+    if column not in {r["name"] for r in conn.execute(f"PRAGMA table_info({table})")}:
+        conn.execute(f"ALTER TABLE {table} ADD COLUMN {column} {kind}")
+
+
 def init_db(path: Path) -> None:
     """Create the schema and mark scans interrupted by a previous shutdown as failed."""
     conn = connect(path)
     try:
         conn.executescript(SCHEMA)
         with transaction(conn):
+            _add_column(conn, "findings", "direct_parent", "TEXT")
             now = utcnow()
             stale = [r["id"] for r in conn.execute(
                 "SELECT id FROM scans WHERE status IN ('queued', 'running')")]
@@ -192,6 +206,13 @@ def list_scans(conn: sqlite3.Connection, target_path: str | None = None, status:
     return [dict(r) for r in conn.execute(sql, (*params, limit, offset))]
 
 
+def previous_scan_id(conn: sqlite3.Connection, scan: dict[str, Any]) -> int | None:
+    """The last scan of the same target before this one that has a result to compare with."""
+    r = conn.execute("SELECT MAX(id) AS id FROM scans WHERE target_path=? AND id<? AND status IN ('completed', 'partial')",
+                     (scan["target_path"], scan["id"])).fetchone()
+    return r["id"]
+
+
 def update_scan(conn: sqlite3.Connection, scan_id: int, **fields: Any) -> None:
     allowed = {"status", "started_at", "finished_at", "elapsed_ms", "risk_score"}
     if not fields or not set(fields) <= allowed:
@@ -211,6 +232,29 @@ def latest_scan_id_for_target(conn: sqlite3.Connection, target_path: str) -> int
     r = conn.execute("SELECT id FROM scans WHERE target_path=? AND status NOT IN ('queued', 'running') "
                      "ORDER BY id DESC LIMIT 1", (target_path,)).fetchone()
     return r["id"] if r else None
+
+
+def latest_scans(conn: sqlite3.Connection) -> dict[str, dict[str, Any]]:
+    """Newest scan of every target, whatever its status."""
+    return {r["target_path"]: dict(r) for r in conn.execute(
+        "SELECT * FROM scans WHERE id IN (SELECT MAX(id) FROM scans GROUP BY target_path)")}
+
+
+# ---------------------------------------------------------------- projects
+
+def list_projects(conn: sqlite3.Connection) -> list[dict[str, Any]]:
+    return [dict(r) for r in conn.execute("SELECT * FROM projects ORDER BY id")]
+
+
+def add_project(conn: sqlite3.Connection, path: str, name: str) -> bool:
+    """False when the path is already in the list."""
+    cur = conn.execute("INSERT INTO projects (path, name, authorized_at) VALUES (?, ?, ?) "
+                       "ON CONFLICT(path) DO NOTHING", (path, name, utcnow()))
+    return cur.rowcount > 0
+
+
+def delete_project(conn: sqlite3.Connection, project_id: int) -> bool:
+    return conn.execute("DELETE FROM projects WHERE id=?", (project_id,)).rowcount > 0
 
 
 # ---------------------------------------------------------------- scanner runs
@@ -288,16 +332,36 @@ def triage_map(conn: sqlite3.Connection, target_path: str) -> dict[str, dict[str
         "SELECT * FROM triage WHERE target_path=?", (target_path,))}
 
 
+_UPSERT_TRIAGE = (
+    "INSERT INTO triage (target_path, fingerprint, status, note, updated_at) VALUES (?, ?, ?, ?, ?) "
+    "ON CONFLICT(target_path, fingerprint) DO UPDATE SET status=excluded.status, "
+    "note=excluded.note, updated_at=excluded.updated_at")
+
+
 def set_triage(conn: sqlite3.Connection, target_path: str, fingerprint: str,
                status: str, note: str | None) -> dict[str, Any]:
     now = utcnow()
     with transaction(conn):
-        conn.execute(
-            "INSERT INTO triage (target_path, fingerprint, status, note, updated_at) VALUES (?, ?, ?, ?, ?) "
-            "ON CONFLICT(target_path, fingerprint) DO UPDATE SET status=excluded.status, "
-            "note=excluded.note, updated_at=excluded.updated_at",
-            (target_path, fingerprint, status, note, now))
+        conn.execute(_UPSERT_TRIAGE, (target_path, fingerprint, status, note, now))
     return {"status": status, "note": note, "updated_at": now}
+
+
+def set_triage_many(conn: sqlite3.Connection, scan: dict[str, Any], finding_ids: list[int], status: str,
+                    note: str | None, keep_note: bool) -> list[dict[str, Any]] | None:
+    """Mark findings of one scan, all or nothing. Returns what they were, or None if one is not in the scan."""
+    with transaction(conn):
+        fingerprints = {f["id"]: f["fingerprint"] for f in get_findings(conn, scan["id"])}
+        ids = list(dict.fromkeys(finding_ids))
+        if not set(ids) <= set(fingerprints):
+            return None
+        current, now = triage_map(conn, scan["target_path"]), utcnow()
+        previous = []
+        for i in ids:
+            old = current.get(fingerprints[i], {"status": "open", "note": None})
+            previous.append({"finding_id": i, "status": old["status"], "note": old["note"]})
+            conn.execute(_UPSERT_TRIAGE, (scan["target_path"], fingerprints[i], status,
+                                          old["note"] if keep_note else note, now))
+        return previous
 
 
 # ---------------------------------------------------------------- evaluation runs
@@ -366,6 +430,7 @@ def build_summary(scan: dict[str, Any], runs: list[dict[str, Any]],
             "count": r["findings_count"] if r["status"] == "success" else None,
             "reason": r["skip_reason"] or r["error_message"],
         }
+    counted = [f["severity"] for f in findings if f.get("triage_status") != "false_positive"]
     not_run = sum(1 for r in runs if r["status"] in INCOMPLETE_RUN_STATUSES)
     incomplete = scan["status"] in ("partial", "failed")
     return {
@@ -378,6 +443,8 @@ def build_summary(scan: dict[str, Any], runs: list[dict[str, Any]],
             "level": risk_level(scan["risk_score"], incomplete),
             "incomplete": incomplete,
             "scanners_not_run": not_run,
+            # How the score adds up with today's triage. An older scan keeps the score it finished with (D27).
+            "parts": [{"severity": s, "count": counted.count(s), "weight": WEIGHTS[s]} for s in SEVERITY_ORDER],
         },
     }
 

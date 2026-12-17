@@ -5,10 +5,18 @@ from __future__ import annotations
 import logging
 from pathlib import Path
 
+from ..engine.actions import direct_parents
 from ..models import RawFinding
 from .base import items, relative_path, text, walk_files
 
 log = logging.getLogger("devguard.adapters.trivy_dependency")
+
+
+def _direct_parents(packages: object) -> dict[str, str]:
+    """direct_parents() for a report that may be malformed: grouping is a convenience, findings are not."""
+    return direct_parents([{"ID": text(p.get("ID"), 400), "Relationship": p.get("Relationship"),
+                            "DependsOn": p["DependsOn"] if isinstance(p.get("DependsOn"), list) else None}
+                           for p in items(packages)])
 
 
 class TrivyDependencyAdapter:
@@ -41,6 +49,7 @@ class TrivyDependencyAdapter:
             if result.get("Type") not in (None, "npm"):  # Node.js only (see DECISIONS D6)
                 continue
             file_path = relative_path(result.get("Target"), target)
+            parents = _direct_parents(result.get("Packages"))
             for v in items(result.get("Vulnerabilities")):
                 vuln_id = text(v.get("VulnerabilityID"), 200)
                 pkg = text(v.get("PkgName"), 300)
@@ -67,6 +76,7 @@ class TrivyDependencyAdapter:
                     description=text(v.get("Description"), 4000) or "",
                     remediation=remediation,
                     reference_url=text(v.get("PrimaryURL"), 2000),
+                    direct_parent=parents.get(text(v.get("PkgID"), 400) or f"{pkg}@{installed}"),
                 ))
         if skipped:
             log.warning("Skipped %d vulnerability record(s) with missing required fields", skipped)

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 Category = Literal["dependency", "secret", "config"]
 Severity = Literal["critical", "high", "medium", "low", "informational"]
@@ -50,6 +50,7 @@ class RawFinding(BaseModel):
     description: str = ""
     remediation: str = Field(min_length=1)
     reference_url: str | None = None
+    direct_parent: str | None = None  # dependency: the direct dependency that brings it in, "express@4.16.0"
 
 
 class Finding(RawFinding):
@@ -70,11 +71,32 @@ class ScanCreate(BaseModel):
     label: str | None = Field(default=None, max_length=200)
 
 
+class ProjectCreate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    path: str = Field(min_length=1, max_length=4096)
+    name: str | None = Field(default=None, max_length=100)
+    authorized: bool = Field(strict=True)
+
+    @field_validator("authorized")
+    @classmethod
+    def _confirmed(cls, value: bool) -> bool:
+        if not value:
+            raise ValueError("the user must confirm that they may scan this folder")
+        return value
+
+
 class TriageUpdate(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     status: TriageStatus
     note: str | None = Field(default=None, max_length=1000)
+
+
+class BulkTriageUpdate(TriageUpdate):
+    """A note that is not sent stays as it is; null or an empty note removes it."""
+
+    finding_ids: list[int] = Field(min_length=1, max_length=500)
 
 
 class ScannerRun(BaseModel):

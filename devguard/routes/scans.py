@@ -8,6 +8,7 @@ from fastapi.responses import JSONResponse
 
 from .. import db
 from ..db import scan_detail
+from ..engine.actions import build_actions
 from ..models import INCOMPLETE_RUN_STATUSES, ApiError, ScanCreate, ScanStatus
 from ..paths import PathNotAllowed, validate_target
 from . import get_conn, require_scan
@@ -19,7 +20,8 @@ router = APIRouter(prefix="/api/scans")
 def create_scan(body: ScanCreate, request: Request, conn: sqlite3.Connection = Depends(get_conn)):
     settings = request.app.state.settings
     try:
-        target = validate_target(body.target_path, settings.allowed_roots)
+        target = validate_target(body.target_path, settings.allowed_roots,
+                                 [p["path"] for p in db.list_projects(conn)])
     except PathNotAllowed as exc:
         raise ApiError(400, "path_not_allowed", str(exc)) from None
     label = (body.label or "").strip() or None
@@ -46,7 +48,17 @@ def list_scans(conn: sqlite3.Connection = Depends(get_conn),
 
 @router.get("/{scan_id}")
 def get_scan(scan_id: int, conn: sqlite3.Connection = Depends(get_conn)):
-    return scan_detail(conn, require_scan(conn, scan_id))
+    scan = require_scan(conn, scan_id)
+    return {**scan_detail(conn, scan), "previous_scan_id": db.previous_scan_id(conn, scan)}
+
+
+@router.get("/{scan_id}/actions")
+def list_actions(scan_id: int, conn: sqlite3.Connection = Depends(get_conn)):
+    """The open findings grouped into the things a developer has to do."""
+    findings = db.load_findings(conn, require_scan(conn, scan_id))
+    by_status = {s: [f for f in findings if f["triage_status"] == s] for s in ("open", "acknowledged", "false_positive")}
+    return {"items": build_actions(by_status["open"]), "open_findings": len(by_status["open"]),
+            "acknowledged": len(by_status["acknowledged"]), "false_alarms": len(by_status["false_positive"])}
 
 
 @router.delete("/{scan_id}")
