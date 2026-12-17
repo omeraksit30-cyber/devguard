@@ -24,8 +24,8 @@ export const mount = (node, ...children) => { node.replaceChildren(...children.f
 
 export const SEVERITIES = ["critical", "high", "medium", "low", "informational"];
 export const CATEGORIES = ["dependency", "secret", "config"];
-export const CATEGORY_LABEL = { dependency: "Dependencies", secret: "Secrets", config: "Configurations" };
-export const SCANNER_LABEL = { "trivy-dependency": "Trivy (dependencies)", gitleaks: "Gitleaks (secrets)", "trivy-config": "Trivy (configuration)" };
+export const CATEGORY_LABEL = { dependency: "Packages", secret: "Passwords and keys", config: "Configuration files" };
+export const SCANNER_LABEL = { "trivy-dependency": "Trivy (packages)", gitleaks: "Gitleaks (passwords and keys)", "trivy-config": "Trivy (configuration files)" };
 export const TOOL_LABEL = { trivy: "Trivy", gitleaks: "Gitleaks", "trivy-dependency": "Trivy", "trivy-config": "Trivy" };
 const cap = (x) => x.charAt(0).toUpperCase() + x.slice(1);
 
@@ -45,15 +45,16 @@ export const riskLevelLabel = (lvl) => (lvl ? cap(lvl) : "—");
 export const isIncomplete = (scan) => scan.incomplete ?? ["partial", "failed"].includes(scan.status);
 export const riskText = (score, incomplete) => (score === null || score === undefined || (incomplete && score === 0) ? "—" : String(score));
 
+// Dates are written the same way in every browser language, like the rest of the interface.
 export function fmtTime(iso) {
   if (!iso) return "—";
   const d = new Date(iso);
-  return Number.isNaN(d.getTime()) ? "—" : d.toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
+  return Number.isNaN(d.getTime()) ? "—" : d.toLocaleString("en-GB", { dateStyle: "medium", timeStyle: "short" });
 }
 // "today 14:20", otherwise the full date.
 export function fmtWhen(iso) {
   const d = new Date(iso);
-  return d.toDateString() === new Date().toDateString() ? `today ${d.toLocaleTimeString(undefined, { timeStyle: "short" })}` : fmtTime(iso);
+  return d.toDateString() === new Date().toDateString() ? `today ${d.toLocaleTimeString("en-GB", { timeStyle: "short" })}` : fmtTime(iso);
 }
 export const fmtDuration = (ms) => (ms === null || ms === undefined ? "—" : ms < 1000 ? `${ms} ms` : `${(ms / 1000).toFixed(1)} s`);
 export const baseName = (p) => (p || "").split(/[\\/]/).filter(Boolean).pop() || p;  // "/" or Windows "\\"

@@ -1,5 +1,6 @@
 // Start page: one line per project, the most serious first (the server sorts).
 import { api } from "../api.js";
+import { severityBar } from "../charts.js";
 import { SEVERITIES, TOOL_LABEL, copyBox, fmtWhen, h, mount } from "../dom.js";
 import { navigate } from "../router.js";
 import { notChecked } from "./components.js";
@@ -10,20 +11,20 @@ const busy = (scan) => scan && ["queued", "running"].includes(scan.status);
 // Headline and details of a project. Missing data is said first and never looks like a clean result.
 export function describe(p) {
   const scan = p.latest_scan;
-  if (!scan) return { title: "Not scanned yet", details: [] };
-  if (busy(scan)) return { title: "Scan in progress…", details: [] };
+  if (!scan) return { title: "Not scanned yet", details: [], when: null, showBar: false };
+  if (busy(scan)) return { title: "Scan in progress…", details: [], when: null, showBar: false };
   const when = `Scanned ${fmtWhen(scan.started_at ?? scan.created_at)}`;
-  const counts = SEVERITIES.filter((s) => p.by_severity[s]).slice(0, 2).map((s) => `${p.by_severity[s]} ${s}`).join(", ");
-  const triaged = p.fix_count === 0 && scan.findings_total > 0 ? "All findings are marked as “Known, fix later” or “False alarm”" : "";
-  const fixes = p.fix_count ? `${p.fix_count} ${p.fix_count === 1 ? "fix" : "fixes"} to make` : "";
+  const triaged = p.fix_count === 0 && scan.findings_total > 0 ? "All problems are marked as “Known, fix later” or “False alarm”" : "";
+  const fixes = p.fix_count ? `${p.fix_count} ${p.fix_count === 1 ? "thing" : "things"} to fix` : "";
   const title = scan.status === "failed" ? "Scan failed, result unknown"
     : scan.incomplete ? (fixes ? `Incomplete scan, at least ${fixes}` : "Incomplete scan")
       : fixes || (triaged ? "No open problems" : "No known problems in what was checked");
-  return { title, warn: scan.incomplete, details: [...p.not_checked.map(notChecked), [counts || triaged, when].filter(Boolean).join(". ")] };
+  const showBar = scan.status !== "failed" && Boolean(p.by_severity);
+  return { title, warn: scan.incomplete, details: [...p.not_checked.map(notChecked), triaged].filter(Boolean), when, showBar };
 }
 
 function projectRow(p, { error, reload }) {
-  const { title, warn, details } = describe(p);
+  const { title, warn, details, when, showBar } = describe(p);
   const scan = p.latest_scan;
   const scanBtn = p.can_scan && !busy(scan) ? h("button", { class: "btn", type: "button", text: scan ? "Scan again" : "Scan",
     "aria-label": `${scan ? "Scan again" : "Scan"}: ${p.name}`, onclick: () => startScan(p, scanBtn, error) }) : null;
@@ -32,10 +33,12 @@ function projectRow(p, { error, reload }) {
       if (!window.confirm(`Remove ${p.name} from the list? Its past scans are kept. Nothing is deleted from the folder.`)) return;
       try { await api.del(`/projects/${p.id}`); reload(); } catch (err) { showError(error, err); }
     } }) : null;
-  return h("li", { class: "project" },
+  return h("li", { class: "project card" + (warn ? " warn" : "") },
     h("div", { class: "project-id" }, h("h3", {}, scan ? h("a", { href: `#/scans/${scan.id}`, text: p.name }) : p.name), h("p", { class: "sub small mono", title: p.path, text: p.display_path })),
     h("div", { class: "project-state" }, h("p", { class: "project-title" + (warn ? " warn" : ""), text: title }),
       details.map((d) => h("p", { class: "sub small", text: d })),
+      showBar ? severityBar(p.by_severity, { small: true }) : null,
+      when ? h("p", { class: "sub small", text: when }) : null,
       p.can_scan ? null : h("p", { class: "sub small", text: p.id ? "This folder was moved or deleted." : "To scan this folder again, add it as a project." })),
     h("div", { class: "row project-actions" }, remove, scanBtn,
       p.can_scan || p.id ? null : h("a", { class: "btn", href: `#/scans/new?path=${encodeURIComponent(p.path)}`, text: "Add project" }),
@@ -56,7 +59,7 @@ async function startScan(project, button, error) {
 function toolWarning(tools) {
   const missing = tools.filter((t) => !t.installed);
   if (!missing.length) return null;
-  const affected = { trivy: "dependencies and configurations", gitleaks: "secrets" };
+  const affected = { trivy: "packages and configuration files", gitleaks: "passwords and keys" };
   return h("div", { class: "banner", role: "alert" }, missing.map((t) => h("div", {},
     h("p", { text: `${TOOL_LABEL[t.name]} is not installed, so ${affected[t.name]} cannot be checked. Install it with:` }),
     copyBox(t.install_hint))));
@@ -68,8 +71,8 @@ const toolLine = (tools) => (tools.every((t) => t.installed)
 function firstRun(samples, error) {
   const sample = samples.find((p) => p.can_scan && p.name === "vulnerable-app");
   const sampleBtn = sample ? h("button", { class: "btn", type: "button", text: "Try it with a sample project", onclick: () => startScan(sample, sampleBtn, error) }) : null;
-  return h("section", { class: "first-run" },
-    h("h2", { text: "Check a project for known vulnerabilities, leaked secrets and risky settings" }),
+  return h("section", { class: "card first-run" },
+    h("h2", { text: "Check a project for vulnerable packages, leaked passwords and keys, and risky configuration files" }),
     h("p", { text: "Everything runs on this computer. Your code is not uploaded." }),
     h("div", { class: "row" }, h("a", { class: "btn primary", href: "#/scans/new?add=1", text: "Add your project" }), sampleBtn));
 }

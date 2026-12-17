@@ -10,9 +10,9 @@ CSS = (STATIC / "css" / "app.css").read_text(encoding="utf-8")
 SEVERITIES = ("critical", "high", "medium", "low", "informational")
 # (text, background) pairs that really occur on screen
 PAIRS = ([(s, f"{s}-bg") for s in SEVERITIES]
-         + [("ok", "ok-bg"), ("warn", "warn-bg"), ("danger", "danger-bg"), ("primary-text", "primary")]
-         + [(t, b) for t in ("text", "muted", "link") for b in ("bg", "surface", "surface-2")]
-         + [("ok", "surface"), ("danger", "surface"), ("warn", "surface")])
+         + [("ok", "ok-bg"), ("warn", "warn-bg"), ("danger", "danger-bg"), ("primary-text", "primary"), ("primary", "primary-bg")]
+         + [(t, b) for t in ("text", "muted", "link") for b in ("bg", "surface", "surface-2", "ok-bg", "warn-bg")]
+         + [("ok", "surface"), ("danger", "surface"), ("warn", "surface"), ("primary", "surface")])
 
 
 def palette(selector):

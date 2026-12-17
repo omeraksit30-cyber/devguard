@@ -150,12 +150,12 @@ Results, coverage and reproduction commands for version 0.1.0 are in [docs/audit
 
 ### Tested platforms
 
-Version 0.2.0 (commit `610b21a`):
+Version 0.2.0 (commit `37dda56`):
 
 | Platform | Unit tests | Integration and browser tests |
 |----------|-----------|-------------------------------|
-| Linux x86_64, Python 3.13, Chrome | 255 passed, 6 skipped | 25 passed (Trivy dependency report replayed from a recording) |
-| macOS | pending | pending |
+| Linux x86_64, Python 3.13, Chrome | 257 passed, 6 skipped | 33 passed (Trivy dependency report replayed from a recording) |
+| macOS, Chrome | 263 passed | 33 passed |
 | Windows | not tested | not tested |
 
 Version 0.1.0:
