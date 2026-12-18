@@ -12,6 +12,8 @@ DevGuard is a local, modular DevSecOps prototype. It scans a project directory f
 
 Course project for SEN4931 — Special Topics in Software Engineering I, Bahçeşehir University.
 
+**Quick try:** follow [Setup](#setup), run `python -m devguard`, open <http://127.0.0.1:8000>, choose **Add project** and paste the full path of `fixtures/vulnerable-app` in this folder. The validation report is in [docs/validation/VALIDATION_REPORT.md](docs/validation/VALIDATION_REPORT.md).
+
 ## Why
 
 A developer who wants to check a repository usually runs several scanners and reads several reports, each with its own format and severity labels. DevGuard gives those reports one schema, one severity scale, one place to review and triage them, and a before/after comparison — while being strict about two things that are easy to get wrong: a scan that did not run must never look clean, and a detected secret must never be copied anywhere.
@@ -84,11 +86,11 @@ On its first run Trivy downloads its vulnerability database. This needs internet
 
 1. Open <http://127.0.0.1:8000>. The start page, **Projects**, lists your projects with the most serious first. To try DevGuard without a project of your own, scan a sample project.
 2. Choose **Add project**, paste the full path of the project folder and confirm that you may scan it. No configuration file or restart is needed.
-3. Read the result. One sentence says how many fixes there are and where to start. If a scanner did not run, the sentence says first what was not checked.
+3. Read the result. Three boxes show the problems in packages, passwords and keys, and configuration files. A box that was not checked turns amber and says why; it never shows 0. The **Start here** card names the first fix.
 4. Work through the **Fix list**. Findings with the same solution are one entry. Package updates come with a command to copy; DevGuard never runs it or changes your files.
 5. Mark what does not need fixing as **Known, fix later** or **False alarm**. Secrets and settings of one file can be marked as false alarms in one click. Every change can be undone for six seconds.
-6. Choose **Scan again**. The line "Since scan #…" shows what is resolved, new and still there; **Compare** shows the details for any two scans.
-7. **All findings** has the complete list with filters. **Export** saves a scan as JSON, Markdown or a self-contained HTML file.
+6. Choose **Scan again**. A message on top says what was fixed, what is new and what is still there; **Compare** (in **More**) shows the details for any two scans.
+7. **All findings** has the complete list with filters. **Export** (in **More**) saves a scan as JSON, Markdown or a self-contained HTML file.
 8. **Evaluation** scans the bundled fixtures and checks the four technical acceptance criteria; the evidence can be exported as Markdown.
 
 **Remove** takes a project off the list and withdraws the permission to scan it. Its past scans are kept, and nothing in the folder is deleted.

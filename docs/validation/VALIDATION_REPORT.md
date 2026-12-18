@@ -1,6 +1,27 @@
 # DevGuard Validation Report
 
-> **Version 0.2.0, state of 17 December 2026.** The planned user test is not complete. People tried DevGuard in informal trials, but these did not follow the protocol, so VC1 to VC6 are marked "Not evaluated".
+> **Version 0.2.0, state of 18 December 2026.** The planned user test is not complete. People tried DevGuard in informal trials, but these did not follow the protocol, so VC1 to VC6 are marked "Not evaluated".
+
+**Project:** https://github.com/omeraksit30-cyber/devguard (branch `main`). SEN4931 Special Topics in Software Engineering I, Bahçeşehir University. Team: Ömer Akşit, Muhammed Ali Zorluer, Emre Can Sevinç, Kağan Serbest.
+
+## 0. How to try DevGuard
+
+DevGuard runs on your own computer (macOS or Windows) and opens in the browser. It needs Python 3.11 or newer, Trivy and Gitleaks.
+
+```bash
+git clone https://github.com/omeraksit30-cyber/devguard.git
+cd devguard
+brew install trivy gitleaks                 # Windows: see the README
+python3 -m venv .venv && source .venv/bin/activate
+pip install -r requirements.txt
+python -m devguard                          # then open http://127.0.0.1:8000
+```
+
+1. Choose **Add project** and paste the full path of `fixtures/vulnerable-app` inside the cloned folder. This sample project has known problems and fake secrets.
+2. Read the three boxes and the **Start here** card.
+3. Open **Evaluation** and choose **Run evaluation** to repeat the technical checks (verification).
+
+The first scan is slower, because Trivy downloads its vulnerability database. More detail is in the [README](https://github.com/omeraksit30-cyber/devguard#setup).
 
 ## 1. Question
 
@@ -20,6 +41,7 @@ The tests and audits in [docs/audit/](../audit/) ask whether DevGuard works as s
 | 16 December | Rehearsal simulated by an AI (P98) | `610b21a` code | No, it is not a person |
 | 16 December, evening | Pilot with one person (P97) | `a5d4431` and the version before it | No, the interface changed afterwards |
 | 17 December, morning | Informal trials by three students outside the team (P96) | `37dda56` | No, see section 3 |
+| 17–18 December | Three more informal trials, notes on paper forms | `37dda56` | No, see section 3 |
 
 - **Analysis:** `scripts/validation_report.py` checks entered sessions and writes `docs/validation/RESULTS.md`. No session was entered.
 
@@ -43,7 +65,9 @@ The tests and audits in [docs/audit/](../audit/) ask whether DevGuard works as s
 - No false alarm mark is stored for T3.
 - The SUS questionnaire was not filled in.
 
-We therefore report no success rate, time or score from them. We use only the comments in section 4.
+The three later trials have the same problems: no separate copy was prepared for them, one form code was used twice, and the moderator's computer holds no scans that match them. The SUS questionnaire was again not filled in.
+
+We therefore report no success rate, time or score from any trial. We use only the comments in section 4, as the moderator wrote them down.
 
 ## 4. What we learned
 
@@ -51,10 +75,11 @@ We therefore report no success rate, time or score from them. We use only the co
 |-------------|--------|-------------|--------|
 | The result page was hard to understand, and it was not clear what a second scan had changed | Pilot, 1 person | Three area boxes, a "Start here" card, and a clear message after a second scan | `37dda56` |
 | Numbers did not agree when some findings were false alarms; a marked row did not look done; dates followed the browser language; Compare opened an empty list | AI rehearsal, confirmed by us in the application | All four fixed | `a5d4431` |
-| Finding the right project folder was the hardest part | Trials, 2 of 3 students; also seen in the pilot | Not changed yet | – |
+| Finding the right project folder was the hardest part | Trials, 3 of 6 forms; also seen in the pilot | Not changed yet | – |
 | The suggested `npm install` command was run in a folder that was not the project | Files left in the trial environment | Not changed yet. Planned: show the project folder next to the command | – |
-| Wishes: a simpler interface, a short banner that explains how to use it, more automation | Trials, 1 student each | Not changed yet | – |
-| The incomplete scan (T5) was the hardest task | Trials, 1 of 3 students | Not changed yet | – |
+| Wishes: a simpler interface (2 forms), better performance (2), more automation (1), a short banner that explains how to use it (1) | Trials, 6 forms | Not changed yet | – |
+| Finding the first fix (T2) was the easiest task | Trials, 4 of 6 forms | – | – |
+| Hardest task named once each: the incomplete scan (T5), finding the first fix (T2); one form named none | Trials, 6 forms | Not changed yet | – |
 
 **About the test itself:** T5 can be spoiled by pressing "Scan again" on the prepared project, because the missing check then runs. This happened in the pilot. A later test should use a project that cannot be scanned again.
 
@@ -105,7 +130,7 @@ No secret values are written in this report.
 
 - **The planned user test was not completed.** The targets VC1 to VC6 are neither met nor missed.
 - **No user test of v1.** There is no before/after comparison based on users, and this report does not claim that people do better with v2 than with v1. Section 5 compares the two interfaces, not their users.
-- The comments in section 4 come from very few people and were written down by a moderator from the project team.
+- The comments in section 4 come from very few people and were written down by a moderator from the project team. They could not be checked against the application's records.
 - The role and experience of the pilot person were not recorded.
 - The sample project was made for the test, with fake secrets and known problems.
 
